@@ -8,6 +8,9 @@ function mockClient(): AuvpFinancasClient {
   return {
     setBearerToken: vi.fn(),
     setAnaliticaCookieHeader: vi.fn(),
+    clearAnaliticaCookieHeader: vi.fn(),
+    clearComunidadeCookieHeader: vi.fn(),
+    clearCarteiraToken: vi.fn(),
     setComunidadeCookieHeader: vi.fn(),
     setCarteiraToken: vi.fn(),
     getBearerToken: vi.fn().mockReturnValue("token"),

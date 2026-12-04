@@ -19,6 +19,7 @@ import {
 
 export interface AuvpServerOptions {
   enabledModules?: readonly AuvpModule[];
+  readOnly?: boolean;
 }
 
 export function createAuvpFinancasClient(): AuvpFinancasClient {
@@ -52,6 +53,7 @@ export function createServer(
   options: AuvpServerOptions = {},
 ): Server {
   const enabledModules = options.enabledModules ?? ALL_AUVP_MODULES;
+  const readOnly = options.readOnly ?? false;
   const server = new Server(
     {
       name: "mcp-auvp",
@@ -61,12 +63,12 @@ export function createServer(
       capabilities: {
         tools: {},
       },
-      instructions: `MCP AUVP — módulos ativos: ${enabledModules.join(", ")}. Repositório: ${MCP_GITHUB_REPOSITORY}. Auth: auvp_ensure_auth.`,
+      instructions: `MCP AUVP — módulos ativos: ${enabledModules.join(", ")}${readOnly ? " (somente leitura)" : ""}. Repositório: ${MCP_GITHUB_REPOSITORY}. Auth: auvp_ensure_auth.`,
     },
   );
 
   server.setRequestHandler(ListToolsRequestSchema, async () => ({
-    tools: listAuvpTools(enabledModules),
+    tools: listAuvpTools(enabledModules, readOnly),
   }));
 
   server.setRequestHandler(CallToolRequestSchema, async (request) =>
@@ -75,6 +77,7 @@ export function createServer(
       request.params.name,
       request.params.arguments ?? {},
       enabledModules,
+      readOnly,
     ),
   );
 
@@ -87,7 +90,10 @@ export async function runStdioServer(
   const enabledModules = options.enabledModules ?? ALL_AUVP_MODULES;
   const client = createAuvpFinancasClient();
   const transport = new StdioServerTransport();
-  const server = createServer(client, { enabledModules });
+  const server = createServer(client, {
+    enabledModules,
+    readOnly: options.readOnly ?? false,
+  });
   await server.connect(transport);
 
   void bootstrapAuthOnStartup(client, process.env, enabledModules).catch((error) => {

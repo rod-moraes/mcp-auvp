@@ -22,6 +22,7 @@ import {
   ALL_AUVP_MODULES,
   type AuvpModule,
 } from "./modules.js";
+import { buildToolAnnotations, isWriteTool } from "./tool-safety.js";
 
 const toolDefinitionsByModule: Record<AuvpModule, ToolDefinition[]> = {
   financas: financasToolDefinitions,
@@ -33,11 +34,15 @@ const toolDefinitionsByModule: Record<AuvpModule, ToolDefinition[]> = {
 
 function getToolDefinitions(
   enabledModules: readonly AuvpModule[],
+  readOnly = false,
 ): ToolDefinition[] {
-  return [
+  const definitions = [
     ...createAuthToolDefinitions(enabledModules),
     ...enabledModules.flatMap((moduleName) => toolDefinitionsByModule[moduleName]),
   ];
+  return readOnly
+    ? definitions.filter((definition) => !isWriteTool(definition.name))
+    : definitions;
 }
 
 const AUTH_TOOLS_WITHOUT_AUTO_REFRESH = new Set([
@@ -49,9 +54,16 @@ const AUTH_TOOLS_WITHOUT_AUTO_REFRESH = new Set([
 
 export function listAuvpTools(
   enabledModules: readonly AuvpModule[] = ALL_AUVP_MODULES,
+  readOnly = false,
 ): Tool[] {
-  return getToolDefinitions(enabledModules).map(
-    ({ handler: _handler, ...definition }) => definition,
+  return getToolDefinitions(enabledModules, readOnly).map(
+    ({ handler: _handler, ...definition }) => ({
+      ...definition,
+      annotations: {
+        ...buildToolAnnotations(definition.name),
+        ...definition.annotations,
+      },
+    }),
   );
 }
 
@@ -60,9 +72,16 @@ export async function callAuvpTool(
   name: string,
   args: unknown,
   enabledModules: readonly AuvpModule[] = ALL_AUVP_MODULES,
+  readOnly = false,
 ): Promise<ToolResult> {
+  if (readOnly && isWriteTool(name)) {
+    return errorResult(
+      `Tool ${name} bloqueada: o MCP está em modo somente leitura (--read-only / AUVP_READ_ONLY).`,
+    );
+  }
+
   const handlersByName = new Map(
-    getToolDefinitions(enabledModules).map((definition) => [
+    getToolDefinitions(enabledModules, readOnly).map((definition) => [
       definition.name,
       definition.handler,
     ]),

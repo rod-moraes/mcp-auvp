@@ -156,6 +156,18 @@ Por padrão os cinco módulos sobem juntos (118 tools). Para reduzir a lista —
 
 Também funciona via `AUVP_MODULES=financas,carteira`. A flag tem precedência; ausente ou vazia, carrega todos. As **tools de autenticação continuam disponíveis em qualquer seleção**, e o `auvp_ensure_auth` passa a validar apenas os módulos escolhidos.
 
+### Modo somente leitura
+
+Para garantir que o agente **nunca altere nada** na sua conta (criar, editar ou apagar contas, transações, ativos etc.), adicione `--read-only` (ou `AUVP_READ_ONLY=1`):
+
+```json
+"args": ["-y", "github:rod-moraes/mcp-auvp", "--read-only"]
+```
+
+Nesse modo as tools de escrita somem do `tools/list` e, se chamadas diretamente, são recusadas.
+
+Independente do modo, toda tool é anunciada com `annotations` do MCP (`readOnlyHint` / `destructiveHint`), para que o cliente saiba quais leem, quais criam dados e quais apagam ou sobrescrevem — e possa pedir confirmação antes.
+
 ### Primeira execução
 
 O `npx` baixa o repositório, roda `npm install` e compila sozinho (script `prepare`). Não é preciso clonar nem rodar `npm run build` na mão.

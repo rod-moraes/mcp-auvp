@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
 import {
@@ -104,10 +104,22 @@ async function getOrCreatePage(context: BrowserContext): Promise<Page> {
   return context.newPage();
 }
 
+/** storage-state.json guarda todos os cookies da sessão: deixa só o dono ler. */
+function restrictToOwner(path: string, mode: number): void {
+  try {
+    chmodSync(path, mode);
+  } catch {
+    /* Windows / FS sem suporte a chmod */
+  }
+}
+
 async function persistStorageState(context: BrowserContext): Promise<void> {
   const path = getStorageStatePath();
-  mkdirSync(join(path, ".."), { recursive: true });
+  const dir = join(path, "..");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  restrictToOwner(dir, 0o700);
   await context.storageState({ path });
+  restrictToOwner(path, 0o600);
 }
 
 async function captureAnaliticaCookies(
@@ -361,6 +373,7 @@ async function runSilentBrowserLogin(
     const savedTokenFile = persistBearerToken(token);
     const captured = await captureSelectedModuleAuth(context, page, modules, 30_000);
     await context.storageState({ path: storageStatePath });
+    restrictToOwner(storageStatePath, 0o600);
 
     return buildLoginResult(
       token,
