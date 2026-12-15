@@ -24,6 +24,7 @@ import {
   persistBearerToken,
 } from "./storage.js";
 import { AuvpConfigError } from "../core/errors.js";
+import { DEFAULT_CARTEIRA_BASE_URL } from "../core/config.js";
 import {
   CARTEIRA_HOME_URL,
   CARTEIRA_LOCAL_STORAGE_KEY,
@@ -262,18 +263,51 @@ async function captureCarteiraToken(
     if (!message.includes("ERR_ABORTED") && !message.includes("Timeout")) throw error;
   }
 
+  // O perfil persistente guarda no localStorage o token antigo da Carteira.
+  // Ler ele direto salvava um token vencido (401) mesmo depois de um login novo.
+  // Só persistimos um token que o backend aceita; se o salvo estiver vencido,
+  // recarregamos a página para o site trocar o token.
   const deadline = Date.now() + timeoutMs;
+  let rejected: string | undefined;
+  let reloads = 0;
   while (Date.now() < deadline && !page.isClosed()) {
-    const token = await page.evaluate(
+    const raw = await page.evaluate(
       (key) => globalThis.localStorage?.getItem(key) ?? undefined,
       CARTEIRA_LOCAL_STORAGE_KEY,
     ).catch(() => undefined);
-    if (token) {
-      const file = persistCarteiraToken(token);
-      console.error(`[mcp-auvp] Token da Carteira salvo em ${file}`);
-      return file;
+    const token = normalizeCarteiraToken(raw);
+    if (token && token !== rejected) {
+      const status = await page.evaluate(
+        async ({ url, bearer }) => {
+          try {
+            const res = await fetch(url, { headers: { authorization: `Bearer ${bearer}` } });
+            return res.status;
+          } catch {
+            return 0;
+          }
+        },
+        { url: new URL("auth/me", ensureTrailingSlash(DEFAULT_CARTEIRA_BASE_URL)).toString(), bearer: token },
+      ).catch(() => 0);
+      if (status >= 200 && status < 300) {
+        const file = persistCarteiraToken(token);
+        console.error(`[mcp-auvp] Token da Carteira validado e salvo em ${file}`);
+        return file;
+      }
+      if (status === 401 || status === 403) {
+        console.error("[mcp-auvp] Token da Carteira no navegador está vencido; aguardando renovação…");
+        rejected = token;
+        if (reloads < 3) {
+          reloads += 1;
+          await page.goto(CARTEIRA_HOME_URL, { waitUntil: "domcontentloaded", timeout: 60_000 }).catch(() => undefined);
+        }
+      } else if (status === 0) {
+        // Falha de rede/CORS na checagem: mantém o comportamento antigo.
+        const file = persistCarteiraToken(token);
+        console.error(`[mcp-auvp] Token da Carteira salvo sem validação em ${file}`);
+        return file;
+      }
     }
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(1000);
   }
   console.error("[mcp-auvp] Token da Carteira ainda não disponível após visitar o site.");
   return undefined;
@@ -713,4 +747,23 @@ export async function runBrowserLogin(
   });
 
   return activeLogin;
+}
+
+function normalizeCarteiraToken(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  let value = raw.trim();
+  // O site às vezes guarda o token como string JSON ("\"eyJ...\"").
+  if (value.startsWith('"') && value.endsWith('"')) {
+    try {
+      value = String(JSON.parse(value));
+    } catch {
+      // mantém o valor original
+    }
+  }
+  value = value.replace(/^Bearer\s+/i, "").trim();
+  return value || undefined;
+}
+
+function ensureTrailingSlash(url: string): string {
+  return url.endsWith("/") ? url : `${url}/`;
 }
