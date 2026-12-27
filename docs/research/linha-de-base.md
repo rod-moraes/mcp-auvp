@@ -89,7 +89,7 @@ Tools mais caras:
 | `dicionario_get_term` (5 termos) | 329 a 4.383 | 125 a 1.045 | 104 a 1.024 |
 | `*_list_observed_routes` (5 tools) | 523 a 3.076 | 145 a 819 | 98 a 684 |
 
-Para comparar, o Claude Code [avisa acima de 10 mil tokens](https://code.claude.com/docs/en/mcp#mcp-output-limits-and-warnings) e grava a resposta em arquivo acima de 25 mil tokens ou de 50 mil caracteres. As três maiores da tabela, com os padrões atuais, já caem nesse caso.
+Para comparar, o Claude Code [avisa acima de 10 mil tokens](https://code.claude.com/docs/en/mcp#mcp-output-limits-and-warnings) e grava a resposta em arquivo acima de 25 mil tokens ou de 50 mil caracteres. As quatro primeiras linhas da tabela passam de um desses limites.
 
 ### De onde vem o desperdício
 
