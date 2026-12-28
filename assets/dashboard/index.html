@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Painel AUVP</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/style.css">
+<script src="/app.js" type="module"></script>
+</head>
+<body>
+<header class="top">
+  <h1>Painel AUVP</h1>
+  <nav aria-label="Áreas do painel">
+    <a href="#geral">Visão geral</a>
+    <a href="#gastos">Gastos e orçamento</a>
+    <a href="#investimentos">Investimentos</a>
+  </nav>
+  <div class="controls">
+    <div class="month" id="month-control">
+      <button type="button" id="previous" aria-label="Mês anterior">‹</button>
+      <output id="month"></output>
+      <button type="button" id="next" aria-label="Próximo mês">›</button>
+    </div>
+    <button type="button" id="hide" aria-pressed="false">Ocultar valores</button>
+    <button type="button" id="refresh">Atualizar</button>
+  </div>
+</header>
+<main id="main"></main>
+<footer id="footer"></footer>
+<div id="tooltip" role="status" hidden></div>
+<noscript>Este painel precisa de JavaScript.</noscript>
+</body>
+</html>

@@ -55,6 +55,16 @@ Para trocar de conta, peça um login novo (`fresh: true`).
 
 A lista completa está em [docs/TOOLS.md](docs/TOOLS.md).
 
+## Painel no navegador
+
+Peça ao agente: **"abre meu painel"**. Ele chama `auvp_open_dashboard`, que abre uma página com três áreas:
+
+- **Visão geral:** patrimônio, mês atual, últimos 12 meses, contas, lives e Comunidade.
+- **Gastos e orçamento:** metas do mês, cartões, gastos por dia, recorrências e transações com busca.
+- **Investimentos:** lista com Selo AUVP e dividend yield, alocação contra a sugestão do seu perfil e vencimentos.
+
+A página é só leitura, abre apenas no seu computador e funciona enquanto o servidor MCP estiver ligado. Os dados vão direto para o navegador, sem passar pela conversa com o agente. Eles ficam guardados por cinco minutos, em memória. Precisa do módulo `financas`.
+
 ## Opções
 
 **Somente leitura.** Esconde e bloqueia tudo que altera a sua conta:
@@ -78,6 +88,7 @@ A lista completa está em [docs/TOOLS.md](docs/TOOLS.md).
 | `AUVP_MAX_RESPONSE_CHARS` | Tamanho máximo de cada resposta. Padrão: 60000 |
 | `AUVP_FINANCAS_API_KEY` | Chave criada em Finanças → Configurações → Chaves de API. Dispensa o navegador nesse módulo. Ainda não testada com uma chave real |
 | `AUVP_FINANCAS_TIMEOUT_MS` | Espera máxima por resposta. Padrão: 30000 |
+| `AUVP_DASHBOARD_OPEN=0` | Não abre o navegador; o agente só informa o endereço do painel |
 | `AUVP_FINANCAS_AUTO_LOGIN_ON_START=0` | Não verifica o login ao iniciar |
 | `AUVP_FINANCAS_FORCE_LOGIN_ON_START=1` | Abre o navegador ao iniciar |
 
@@ -110,6 +121,7 @@ npm install
 npm run check       # typecheck, testes e build
 npm run verify      # confere as tools de leitura na API real, com a sua sessão
 npm run docs:tools  # atualiza docs/TOOLS.md
+npm run dashboard:demo  # painel com dados fictícios, sem login
 ```
 
 Cada módulo fica em `src/<módulo>/`: `schemas.ts` descreve os parâmetros, `tools.ts` define as tools e `project.ts`, quando existe, enxuga a resposta. Para criar uma tool, use `defineTool` e informe o risco (`read`, `write` ou `destructive`). O `verify` mostra só situação, tempo e tamanho, nunca o conteúdo da conta.

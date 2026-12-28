@@ -1,5 +1,9 @@
 # Mudanças
 
+## 1.1.0
+
+- **Painel no navegador:** `auvp_open_dashboard` abre uma página local, só leitura, com visão geral, gastos e orçamento, e investimentos.
+
 ## 1.0.0
 
 Versão com quebra de compatibilidade. Para continuar na anterior, fixe a tag: `github:rod-moraes/mcp-auvp#v0.1.0`.
