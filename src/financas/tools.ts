@@ -20,23 +20,31 @@ import {
   budgetGoalsSchema,
   cashflowSchema,
   createAccountSchema,
+  createRecurrenceSchema,
   createTagSchema,
   createTransactionSchema,
+  createTransferSchema,
   dashboardSchema,
   deleteTransactionsSchema,
   emptySchema,
   installmentsSchema,
   listAccountsSchema,
   listTransactionsSchema,
+  markTransferSchema,
   monthlyBudgetSchema,
+  monthSchema,
+  payBillSchema,
   referenceSchema,
+  removeRecurrenceSchema,
   splitTransactionSchema,
   tagIdSchema,
   toBrDate,
   toBrMonth,
   toTransactionDate,
   transactionIdSchema,
+  transferIdSchema,
   updateAccountSchema,
+  updateRecurrenceSchema,
   updateTagSchema,
   updateTransactionsSchema,
 } from "./schemas.js";
@@ -230,6 +238,23 @@ export const financasToolDefinitions: ToolDefinition[] = [
     async (client) => client.get("/loans"),
   ),
   defineTool(
+    "auvp_financas_get_retrospective",
+    "Retrospectiva do ano corrente: gasto por orçamento contra o plano, melhor mês, maiores categorias e dias sem gasto.",
+    emptySchema,
+    async (client) => {
+      const { first_name: _name, ...data } = (await client.get(
+        `/retrospective/${new Date().getFullYear()}`,
+      )) as Record<string, unknown>;
+      return data;
+    },
+  ),
+  defineTool(
+    "auvp_financas_list_recurrences",
+    "Lançamentos que se repetem todo mês (assinaturas, aluguel, salário) e a situação de cada um no mês.",
+    monthSchema,
+    async (client, args) => client.get("/transaction-recurrences", { referenceMonth: args.month }),
+  ),
+  defineTool(
     "auvp_financas_search_banks",
     "Procura o código de um banco, para criar conta manual.",
     banksSchema,
@@ -309,6 +334,63 @@ export const financasToolDefinitions: ToolDefinition[] = [
     deleteTransactionsSchema,
     async (client, args) =>
       runBatch(args.transactionIds, (id) => client.delete(`/transactions/${id}`)),
+    "destructive",
+  ),
+  defineTool(
+    "auvp_financas_create_recurrence",
+    "Cadastra um lançamento mensal que se repete. A AUVP já cria os lançamentos dos próximos meses.",
+    createRecurrenceSchema,
+    async (client, args) => client.post("/transaction-recurrences", args),
+    "write",
+  ),
+  defineTool(
+    "auvp_financas_update_recurrence",
+    "Altera um lançamento recorrente.",
+    updateRecurrenceSchema,
+    async (client, args) =>
+      client.patch(`/transaction-recurrences/${args.recurrenceId}`, args.changes),
+    "destructive",
+  ),
+  defineTool(
+    "auvp_financas_stop_recurrence",
+    "Interrompe um lançamento recorrente e apaga os lançamentos dos meses seguintes; se pedido, também o do mês e os anteriores. Confirme com o usuário antes.",
+    removeRecurrenceSchema,
+    async (client, args) =>
+      client.post(`/transaction-recurrences/${args.recurrenceId}/cleanup`, {
+        referenceMonth: args.month,
+        deletePrevious: args.deletePrevious,
+        deleteCurrent: args.deleteCurrent,
+        end: args.stop,
+      }),
+    "destructive",
+  ),
+  defineTool(
+    "auvp_financas_create_transfer",
+    "Registra uma transferência entre duas contas do usuário, sem contar como gasto nem renda. Não move dinheiro.",
+    createTransferSchema,
+    async (client, args) => client.post("/transfers", args),
+    "write",
+  ),
+  defineTool(
+    "auvp_financas_delete_transfer",
+    "Apaga o registro de uma transferência, nas duas contas.",
+    transferIdSchema,
+    async (client, args) => client.delete(`/transfers/${args.transferId}`),
+    "destructive",
+  ),
+  defineTool(
+    "auvp_financas_mark_transfer",
+    "Marca ou desmarca uma transação existente como transferência interna, para sair dos gastos e da renda.",
+    markTransferSchema,
+    async (client, args) =>
+      client.patch(`/transfers/${args.transactionId}/${args.internal ? "mark" : "unmark"}`, {}),
+    "destructive",
+  ),
+  defineTool(
+    "auvp_financas_pay_bill",
+    "Registra o pagamento de uma fatura de cartão manual. Não move dinheiro.",
+    payBillSchema,
+    async (client, { billId, ...payment }) => client.post(`/bills/${billId}/pay`, payment),
     "destructive",
   ),
   defineTool(

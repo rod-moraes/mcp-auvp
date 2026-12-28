@@ -9,10 +9,13 @@ const emptySchema = z.object({}).strict();
 const livesSchema = z
   .object({
     type: z.string().min(1).optional().describe("Um dos tipos devolvidos em types"),
+    playlistId: z.number().int().positive().optional().describe("Um id devolvido em playlists"),
+    liked: z.literal(true).optional().describe("Só as curtidas"),
     page: z.number().int().positive().default(1),
     pageSize: z.number().int().min(1).max(50).default(10),
   })
   .strict();
+const liveSchema = z.object({ liveId: z.string().regex(/^[\w-]+$/) }).strict();
 const calendarSchema = z
   .object({
     month: z
@@ -65,15 +68,22 @@ export const minhaToolDefinitions: ToolDefinition[] = [
   ),
   defineTool(
     "auvp_minha_list_lives",
-    "Lives da AUVP, gravadas e futuras, com os tipos disponíveis.",
+    "Lives da AUVP, gravadas e futuras, com os tipos e as playlists disponíveis.",
     livesSchema,
     async (client, args) => {
-      const [lives, types] = await Promise.all([
+      const [lives, types, playlists] = await Promise.all([
         client.getMinha("/api/lives", args),
         client.getMinha("/api/lives/types").catch(() => undefined),
+        client.getMinha("/api/lives/playlists").catch(() => undefined),
       ]);
-      return { ...row(lives), types };
+      return { ...row(lives), types, playlists };
     },
+  ),
+  defineTool(
+    "auvp_minha_get_live",
+    "Detalhe de uma live: descrição, capítulos e vídeo no YouTube.",
+    liveSchema,
+    async (client, args) => client.getMinha(`/api/lives/${args.liveId}`),
   ),
   defineTool(
     "auvp_minha_get_lives_calendar",

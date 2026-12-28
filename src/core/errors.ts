@@ -26,3 +26,12 @@ export class AuvpApiError extends Error {
     this.responseBody = options.responseBody;
   }
 }
+
+/** Bloqueio temporário da proteção do site, que responde 403 em HTML; as APIs usam JSON. */
+export function isBlockedBySite(error: unknown): boolean {
+  return (
+    error instanceof AuvpApiError &&
+    (error.status === 403 || error.status === 429) &&
+    /cloudflare|<title>\s*403 Forbidden/i.test(error.responseBody ?? "")
+  );
+}

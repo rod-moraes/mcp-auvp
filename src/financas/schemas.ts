@@ -268,3 +268,67 @@ export const budgetGoalsSchema = z
       ),
   })
   .strict();
+
+const recurrenceFields = {
+  description: z.string().min(1).max(256),
+  type: transactionType,
+  amount: z.number().positive().describe("Sempre positivo"),
+  dayOfMonth: z.number().int().min(1).max(31),
+  budgetId: nullableId.optional().describe("Obrigatório em DEBIT"),
+  accountId: nullableId.optional(),
+  tagId: nullableId.optional(),
+  observations: z.string().max(150).optional(),
+  startsOn: month.describe("Primeiro mês, YYYY-MM"),
+};
+export const createRecurrenceSchema = z
+  .object({ ...recurrenceFields, endsOn: month.optional().describe("Último mês; omita se não acaba") })
+  .strict()
+  .refine((value) => value.type === "CREDIT" || value.budgetId != null, "Em DEBIT, informe budgetId.")
+  .refine((value) => !value.endsOn || value.endsOn >= value.startsOn, "endsOn não pode vir antes de startsOn.");
+export const updateRecurrenceSchema = z
+  .object({
+    recurrenceId: idSchema,
+    changes: z
+      .object({ ...recurrenceFields, endsOn: month.nullable().describe("null: não acaba") })
+      .partial()
+      .strict()
+      .refine((value) => Object.keys(value).length > 0, "Informe ao menos um campo."),
+  })
+  .strict();
+export const removeRecurrenceSchema = z
+  .object({
+    recurrenceId: idSchema,
+    month: month.describe("Mês de referência da ação"),
+    stop: z.boolean().default(true).describe("Encerra e apaga os lançamentos dos meses seguintes"),
+    deleteCurrent: z.boolean().default(false).describe("Apaga o lançamento deste mês"),
+    deletePrevious: z.boolean().default(false).describe("Apaga os lançamentos dos meses anteriores"),
+  })
+  .strict()
+  .refine((value) => value.stop || value.deleteCurrent || value.deletePrevious, "Escolha ao menos uma ação.");
+
+const transferFields = {
+  fromAccountId: idSchema,
+  toAccountId: idSchema,
+  amount: z.number().positive(),
+  date: isoDate,
+  description: z.string().optional(),
+  observations: z.string().max(150).optional(),
+};
+export const createTransferSchema = z
+  .object(transferFields)
+  .strict()
+  .refine((value) => value.fromAccountId !== value.toAccountId, "Escolha contas diferentes.");
+export const transferIdSchema = z
+  .object({ transferId: idSchema.describe("pairId devolvido ao criar ou transferPairId da transação") })
+  .strict();
+export const markTransferSchema = z
+  .object({ transactionId: idSchema, internal: z.boolean() })
+  .strict();
+export const payBillSchema = z
+  .object({
+    billId: z.string().regex(/^[\w-]+$/),
+    fromAccountId: idSchema,
+    amount: z.number().positive(),
+    date: isoDate,
+  })
+  .strict();

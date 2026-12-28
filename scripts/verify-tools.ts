@@ -8,7 +8,8 @@
 import { createAuvpFinancasClient } from "../src/server.js";
 import { callAuvpTool, listAuvpTools } from "../src/mcp/registry.js";
 
-const CONCURRENCY = 4;
+// Baixa de propósito: muitas consultas seguidas fazem o site bloquear a rede.
+const CONCURRENCY = 2;
 const filter = process.argv[2];
 const client = createAuvpFinancasClient();
 const month = new Date().toISOString().slice(0, 7);
@@ -102,6 +103,11 @@ async function linkedSamples(): Promise<void> {
     const found = await call("auvp_comunidade_search", { query: "tesouro" }).catch(() => undefined);
     const url = items(found, "results")[0]?.url;
     samples.auvp_comunidade_get_topic = url ? { url } : null;
+  }
+  if (!filter || filter === "minha") {
+    const lives = await call("auvp_minha_list_lives", { pageSize: 1 }).catch(() => undefined);
+    const liveId = items(lives, "items")[0]?.id;
+    samples.auvp_minha_get_live = liveId ? { liveId } : null;
   }
   if (!filter || filter === "dicionario") {
     const found = await call("auvp_dicionario_search_terms", { query: "dividendo" });

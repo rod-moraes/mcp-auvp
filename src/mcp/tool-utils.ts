@@ -1,7 +1,7 @@
 import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { AuvpFinancasClient } from "../core/http-client.js";
-import { AuvpApiError, AuvpConfigError } from "../core/errors.js";
+import { AuvpApiError, AuvpConfigError, isBlockedBySite } from "../core/errors.js";
 import { serializePayload } from "./payload.js";
 
 export type ToolResult = CallToolResult;
@@ -133,6 +133,9 @@ function formatAuvpApiError(error: AuvpApiError): string {
     parts.push(validationHint);
   }
 
+  if (isBlockedBySite(error)) {
+    return "O site da AUVP bloqueou temporariamente os acessos desta rede, em geral por excesso de consultas. Pare de consultar, avise o usuário e espere alguns minutos.";
+  }
   if (error.status === 403) {
     parts.push("O plano ou a permissão atual não alcança esta consulta.");
   }

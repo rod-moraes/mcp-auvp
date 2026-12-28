@@ -20,9 +20,10 @@ A nova `auvp_carteira_record_movement` pede `quantity` ou `reais` conforme o ati
 
 ### Novidades
 
-- **Módulo Minha AUVP**, só leitura: visão geral, perfil de investidor, lives e plano de estudos.
+- **Módulo Minha AUVP**, só leitura: visão geral, perfil de investidor, lives, playlists e plano de estudos.
 - **Finanças:** investimentos, empréstimos, patrimônio líquido, gastos por dia, compras por fatura, estado das conexões, parcelas, divisão de despesas, edição de várias transações e filtros por data, valor, categoria e tag.
-- **Analítica:** busca, triagem por indicador, comparação entre ativos, histórico e média do setor, composição de índices e ETFs e resumos de resultados.
+- **Finanças, lançamentos:** recorrências, transferências entre contas, pagamento de fatura de cartão manual e retrospectiva do ano.
+- **Analítica:** títulos de renda fixa com filtros, busca, triagem por indicador, comparação entre ativos, histórico e média do setor, composição de índices e ETFs e resumos de resultados.
 - **Carteira:** posição de cada classe contra a meta e nota calculada pelas respostas.
 - **Modo somente leitura** com `--read-only`, e indicação de risco em todas as tools.
 - **Chave de API oficial de Finanças** em `AUVP_FINANCAS_API_KEY`. Ainda não foi testada com uma chave real.
@@ -34,6 +35,7 @@ A nova `auvp_carteira_record_movement` pede `quantity` ou `reais` conforme o ati
 ### Correções
 
 - A renovação em segundo plano falhava para quem não tinha o Chromium do Playwright, e derrubava o login inteiro. Agora usa o Chrome instalado.
+- Um bloqueio temporário do site (403) agora é explicado, em vez de aparecer como falta de plano.
 - Cookies e tokens vencidos do navegador não são mais salvos como login válido.
 - Analítica e Comunidade eram dadas como logadas mesmo sem login.
 - Um cookie vencido da Analítica derrubava até consultas públicas.

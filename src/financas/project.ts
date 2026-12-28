@@ -88,6 +88,8 @@ export function projectTransaction(value: unknown): Row {
     operationType: item.operation_type,
     ignored: item.ignore === true ? true : undefined,
     internalTransfer: item.is_internal_transfer === true ? true : undefined,
+    transferPairId: item.transferPairId ?? item.transfer_pair_id,
+    recurrenceId: item.recurrenceId ?? item.recurrence_id,
     recurrent: item.is_recurrent === true ? true : undefined,
     split: item.is_split === true ? true : undefined,
     splitParentId: item.split_parent_id,

@@ -4,7 +4,7 @@ import {
   isComunidadeGuestHtml,
   syncComunidadeCookieFromDisk,
 } from "../comunidade/cookies.js";
-import { AuvpApiError } from "../core/errors.js";
+import { AuvpApiError, isBlockedBySite } from "../core/errors.js";
 import type { AuvpFinancasClient } from "../core/http-client.js";
 import { ALL_AUVP_MODULES, type AuvpModule } from "../mcp/modules.js";
 import { syncMinhaCookieFromDisk } from "../minha/auth.js";
@@ -96,6 +96,7 @@ async function checkModule(
         return "ok";
     }
   } catch (error) {
+    if (isBlockedBySite(error)) return "unavailable";
     return error instanceof AuvpApiError && [401, 403].includes(error.status ?? 0)
       ? "login_required"
       : "unavailable";

@@ -6,7 +6,7 @@ Gerado por `npm run docs:tools`. Não edite à mão.
 - **Cria:** adiciona um item novo.
 - **Altera:** muda ou apaga algo que já existe.
 
-## Finanças (27)
+## Finanças (36)
 
 | Tool | Tipo | O que faz |
 |---|---|---|
@@ -23,6 +23,8 @@ Gerado por `npm run docs:tools`. Não edite à mão.
 | `auvp_financas_get_bill_transactions` | Leitura | Compras de uma fatura fechada (billId) ou da fatura aberta de um cartão. |
 | `auvp_financas_list_investments` | Leitura | Investimentos das instituições conectadas: posições, totais por tipo e vencimentos. Para a Carteira do Diagrama do Cerrado, use auvp_carteira_get_portfolio. |
 | `auvp_financas_list_loans` | Leitura | Empréstimos, financiamentos e cheque especial em aberto. |
+| `auvp_financas_get_retrospective` | Leitura | Retrospectiva do ano corrente: gasto por orçamento contra o plano, melhor mês, maiores categorias e dias sem gasto. |
+| `auvp_financas_list_recurrences` | Leitura | Lançamentos que se repetem todo mês (assinaturas, aluguel, salário) e a situação de cada um no mês. |
 | `auvp_financas_search_banks` | Leitura | Procura o código de um banco, para criar conta manual. |
 | `auvp_financas_request_sync` | Cria | Pede nova importação de todas as conexões bancárias. Limite de 1 pedido a cada 24 horas; veja antes get_connections. |
 | `auvp_financas_create_account` | Cria | Cria uma conta ou cartão manual. |
@@ -31,6 +33,13 @@ Gerado por `npm run docs:tools`. Não edite à mão.
 | `auvp_financas_create_transaction` | Cria | Lança uma transação manual, à vista ou parcelada no cartão. |
 | `auvp_financas_update_transactions` | Altera | Altera uma ou várias transações: categoria, orçamento, tags, descrição, mês. Só os campos enviados mudam. |
 | `auvp_financas_delete_transactions` | Altera | Remove transações. Confirme com o usuário antes. |
+| `auvp_financas_create_recurrence` | Cria | Cadastra um lançamento mensal que se repete. A AUVP já cria os lançamentos dos próximos meses. |
+| `auvp_financas_update_recurrence` | Altera | Altera um lançamento recorrente. |
+| `auvp_financas_stop_recurrence` | Altera | Interrompe um lançamento recorrente e apaga os lançamentos dos meses seguintes; se pedido, também o do mês e os anteriores. Confirme com o usuário antes. |
+| `auvp_financas_create_transfer` | Cria | Registra uma transferência entre duas contas do usuário, sem contar como gasto nem renda. Não move dinheiro. |
+| `auvp_financas_delete_transfer` | Altera | Apaga o registro de uma transferência, nas duas contas. |
+| `auvp_financas_mark_transfer` | Altera | Marca ou desmarca uma transação existente como transferência interna, para sair dos gastos e da renda. |
+| `auvp_financas_pay_bill` | Altera | Registra o pagamento de uma fatura de cartão manual. Não move dinheiro. |
 | `auvp_financas_split_transaction` | Altera | Divide uma despesa em partes, por exemplo uma conta rachada, ou desfaz a divisão. |
 | `auvp_financas_change_installments` | Altera | Altera ou remove esta parcela e as seguintes. |
 | `auvp_financas_create_tag` | Cria | Cria uma tag. |
@@ -38,7 +47,7 @@ Gerado por `npm run docs:tools`. Não edite à mão.
 | `auvp_financas_delete_tag` | Altera | Remove uma tag. Confirme com o usuário antes. |
 | `auvp_financas_update_budget_goals` | Altera | Substitui os percentuais de meta do orçamento. Envie todos os orçamentos, somando 100. |
 
-## Analítica (32)
+## Analítica (33)
 
 | Tool | Tipo | O que faz |
 |---|---|---|
@@ -57,6 +66,7 @@ Gerado por `npm run docs:tools`. Não edite à mão.
 | `auvp_analitica_get_dres` | Leitura | Série de uma linha da DRE (receita, lucro, EBITDA) de um ativo. |
 | `auvp_analitica_compare_dres` | Leitura | Compara uma linha da DRE entre ativos, ano a ano. |
 | `auvp_analitica_get_dividends` | Leitura | Dividendos e DY por ano ou trimestre, mais o último provento. |
+| `auvp_analitica_list_fixed_income` | Leitura | Títulos de renda fixa: Tesouro, CDB, LCI, LCA, debêntures e outros, com taxa, vencimento e emissor. Dez por página. |
 | `auvp_analitica_simulate_rentability` | Leitura | Simula o retorno de um ativo contra CDI, IPCA, IBOV e IFIX, com ou sem aportes mensais. |
 | `auvp_analitica_get_results_summary` | Leitura | Resumo escrito dos resultados e relatórios de uma ação ou FII, do mais recente ao mais antigo. |
 | `auvp_analitica_list_documents` | Leitura | Documentos oficiais entregues por uma empresa ou fundo, com link. |
@@ -105,13 +115,14 @@ Gerado por `npm run docs:tools`. Não edite à mão.
 | `auvp_comunidade_list_notifications` | Leitura | Notificações do usuário na Comunidade. |
 | `auvp_comunidade_get_leaderboard` | Leitura | Membros que mais respondem ou mais resolvem dúvidas. |
 
-## Minha AUVP (4)
+## Minha AUVP (5)
 
 | Tool | Tipo | O que faz |
 |---|---|---|
 | `auvp_minha_get_overview` | Leitura | Visão geral da Minha AUVP: plano, patrimônio, renda, gastos, fluxo de caixa, perfil de investidor e alocação sugerida. |
 | `auvp_minha_get_study_plan` | Leitura | Plano de estudos do aluno e o progresso. |
-| `auvp_minha_list_lives` | Leitura | Lives da AUVP, gravadas e futuras, com os tipos disponíveis. |
+| `auvp_minha_list_lives` | Leitura | Lives da AUVP, gravadas e futuras, com os tipos e as playlists disponíveis. |
+| `auvp_minha_get_live` | Leitura | Detalhe de uma live: descrição, capítulos e vídeo no YouTube. |
 | `auvp_minha_get_lives_calendar` | Leitura | Agenda de lives do mês. |
 
 ## Dicionário do Mercado (2)

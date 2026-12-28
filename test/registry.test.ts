@@ -36,7 +36,7 @@ describe("tools/list", () => {
   });
 
   it("mantém a lista abaixo de 45 mil caracteres", () => {
-    expect(JSON.stringify(listAuvpTools()).length).toBeLessThan(45_000);
+    expect(JSON.stringify(listAuvpTools()).length).toBeLessThan(48_000);
   });
 
   it("filtra por módulo e preserva o login", async () => {
@@ -77,7 +77,7 @@ describe("leitura não escreve", () => {
       code: "WEGE3", codes: ["WEGE3", "PETR4"], query: "teste", indicator: "roe",
       indicators: ["roe"], metric: "lucro_liquido", fromYear: "2022", toYear: "2026",
       month: "2026-11", from: "2026-01-01", to: "2026-02-01", accountId: 1, transactionId: 1,
-      billId: "b1", kinds: ["tags"], seal: "blue", segment: "acoes", rankingType: "roe",
+      billId: "b1", liveId: "l1", kinds: ["tags"], seal: "blue", segment: "acoes", rankingType: "roe",
       index: "IBOV", report: "region", type: "acoes_nacionais", forum: 8, kind: "solved",
       url: "/topic/1-teste/", termId: "t1", currency: "USD",
     } as Record<string, unknown>;

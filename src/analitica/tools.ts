@@ -2,6 +2,7 @@ import { AuvpConfigError } from "../core/errors.js";
 import type { AuvpFinancasClient } from "../core/http-client.js";
 import { repeated } from "../core/query.js";
 import { defineTool, type ToolDefinition } from "../mcp/tool-utils.js";
+import { FIXED_INCOME_ORDER, fixedIncomeSchema, parseFixedIncome } from "./fixed-income.js";
 import { fetchAnaliticaRanking } from "./ranking.js";
 import {
   projectAsset,
@@ -290,6 +291,27 @@ export const analiticaToolDefinitions: ToolDefinition[] = [
           : {}),
       };
     },
+  ),
+  defineTool(
+    "auvp_analitica_list_fixed_income",
+    "Títulos de renda fixa: Tesouro, CDB, LCI, LCA, debêntures e outros, com taxa, vencimento e emissor. Dez por página.",
+    fixedIncomeSchema,
+    async (client, args) =>
+      parseFixedIncome(
+        await client.getAnaliticaText("/renda-fixa", {
+          page: args.page,
+          categories: args.categories?.join(","),
+          type: args.rateType,
+          index: args.indexes?.join(","),
+          rescue: args.maturity,
+          fgc: args.fgc,
+          liquidity: args.dailyLiquidity,
+          tax_free: args.taxFree,
+          orderBy: FIXED_INCOME_ORDER[args.orderBy],
+          order: args.order,
+        }),
+        args.page,
+      ),
   ),
   defineTool(
     "auvp_analitica_simulate_rentability",

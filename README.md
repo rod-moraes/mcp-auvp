@@ -46,8 +46,8 @@ Para trocar de conta, peça um login novo (`fresh: true`).
 
 | Módulo | O que cobre | Altera dados? |
 |---|---|---|
-| `financas` | Contas, transações, orçamento, faturas, patrimônio e investimentos conectados | Sim |
-| `analitica` | Ações, FIIs, ETFs e índices: indicadores, rankings, proventos, DRE e notícias | Não |
+| `financas` | Contas, transações, recorrências, transferências, orçamento, faturas, patrimônio e investimentos conectados | Sim |
+| `analitica` | Ações, FIIs, ETFs e índices: indicadores, rankings, proventos, DRE e notícias; títulos de renda fixa | Não |
 | `carteira` | Diagrama do Cerrado: metas, notas, posições e sugestão de aporte | Sim |
 | `comunidade` | Busca e leitura do fórum | Não |
 | `minha` | Visão geral do aluno, perfil de investidor, lives e plano de estudos | Não |
@@ -98,6 +98,7 @@ Os endereços dos sites também podem ser trocados; veja [`src/core/config.ts`](
 | O Chrome não abre | Instale o Google Chrome ou rode `npx playwright-core install chromium` |
 | Só um módulo recusa a sessão | Entre uma vez no site dele e peça o login com `fresh: true` |
 | Aviso de consulta feita sem login | A sessão da Analítica venceu. Peça para fazer login |
+| "Bloqueou temporariamente" | Foram consultas demais em pouco tempo. Espere alguns minutos |
 | Erro 403 | O seu plano não inclui essa consulta |
 | Resposta com `cortes` | Ela passou do tamanho máximo. Peça um período menor ou a próxima página |
 
