@@ -1,5 +1,9 @@
 # Mudanças
 
+## Não publicado
+
+- **Analítica:** o `changePercent` de `auvp_analitica_get_quotes` vinha com o sinal trocado e comparava com a abertura do dia. Agora é a variação em % sobre o fechamento anterior (`-3.77` é queda de 3,77%), e o primeiro item da lista vem sem ele.
+
 ## 1.1.0
 
 - **Painel no navegador:** `auvp_open_dashboard` abre uma página local, só leitura, com três abas prontas: visão geral, gastos e investimentos.

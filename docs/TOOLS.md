@@ -61,7 +61,7 @@ Gerado por `npm run docs:tools`. Não edite à mão.
 | `auvp_analitica_get_indicator_history` | Leitura | Histórico de um indicador de um ativo. |
 | `auvp_analitica_get_indicator_average` | Leitura | Valor atual de um indicador contra a média histórica do ativo e a do setor. |
 | `auvp_analitica_compare_indicator` | Leitura | Compara um indicador entre ativos, ano a ano. |
-| `auvp_analitica_get_quotes` | Leitura | Fechamentos de um ativo no período. |
+| `auvp_analitica_get_quotes` | Leitura | Fechamentos de um ativo no período e a variação em % sobre o fechamento anterior: por dia em 1m, por semana nos períodos maiores. Sem ajuste por desdobramento ou grupamento. |
 | `auvp_analitica_get_balance` | Leitura | Indicadores anuais de vários ativos de uma vez, por ano. |
 | `auvp_analitica_get_dres` | Leitura | Série de uma linha da DRE (receita, lucro, EBITDA) de um ativo. |
 | `auvp_analitica_compare_dres` | Leitura | Compara uma linha da DRE entre ativos, ano a ano. |

@@ -9,7 +9,7 @@ import {
   projectDividend,
   projectDocument,
   projectNews,
-  projectQuote,
+  projectQuotes,
   projectRentability,
   projectSearchItem,
   projectShareHolders,
@@ -225,14 +225,14 @@ export const analiticaToolDefinitions: ToolDefinition[] = [
   ),
   defineTool(
     "auvp_analitica_get_quotes",
-    "Fechamentos de um ativo no período.",
+    "Fechamentos de um ativo no período e a variação em % sobre o fechamento anterior: por dia em 1m, por semana nos períodos maiores. Sem ajuste por desdobramento ou grupamento.",
     quotesSchema,
     async (client, args) =>
-      rows(
+      projectQuotes(
         await client.getAnalitica(`/api/quotes/${encodeURIComponent(args.code)}`, {
           period: args.period,
         }),
-      ).map(projectQuote),
+      ),
   ),
   defineTool(
     "auvp_analitica_get_balance",
