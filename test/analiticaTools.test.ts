@@ -37,6 +37,25 @@ describe("Analítica: sessão", () => {
   });
 });
 
+describe("Analítica: cotações", () => {
+  it("calcula a variação sobre o fechamento anterior, sem usar a da AUVP", async () => {
+    // A AUVP manda (abertura - fechamento) / abertura: positivo quando o preço cai.
+    const api = fakeApi({
+      "GET /api/quotes/PETR4": [
+        { date: "2026-12-07T00:00:00.000Z", open: "42.19", close: "42.18", change_percent: 0.0002 },
+        { date: "2026-12-08T00:00:00.000Z", open: "40.89", close: "40.59", change_percent: 0.0073 },
+        { date: "2026-12-09T00:00:00.000Z", open: "40.7", close: "41.18", change_percent: -0.0118 },
+      ],
+    });
+    const { data } = await api.run("auvp_analitica_get_quotes", { code: "PETR4" });
+    expect(data).toEqual([
+      { date: "2026-12-07", close: 42.18 },
+      { date: "2026-12-08", close: 40.59, changePercent: -3.77 },
+      { date: "2026-12-09", close: 41.18, changePercent: 1.45 },
+    ]);
+  });
+});
+
 describe("Analítica: parâmetros por rota", () => {
   it("traduz o período para o formato de cada rota", async () => {
     const api = fakeApi({

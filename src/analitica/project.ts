@@ -23,13 +23,22 @@ export function viabilitySeal(rating: unknown): string {
     : "Sem dados ou sem login";
 }
 
-export function projectQuote(value: unknown): Row {
-  const quote = row(value);
-  return {
+/**
+ * O `change_percent` da AUVP é (abertura - fechamento) / abertura, com o sinal trocado.
+ * Aqui a variação é sobre o fechamento anterior da lista, então o primeiro fica sem ela.
+ */
+export function projectQuotes(value: unknown): Row[] {
+  const quotes = rows(value).map((quote) => ({
     date: day(quote.date),
     close: Number(quote.close ?? quote.value),
-    changePercent: quote.change_percent,
-  };
+  }));
+  return quotes.map((quote, index) => {
+    const before = quotes[index - 1]?.close;
+    return {
+      ...quote,
+      changePercent: before ? Math.round((quote.close / before - 1) * 10_000) / 100 : undefined,
+    };
+  });
 }
 
 export function projectAsset(value: unknown): Row {
