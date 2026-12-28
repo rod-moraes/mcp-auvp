@@ -1,6 +1,6 @@
 # Mudanças
 
-## Não publicado
+## 1.1.2
 
 - **Analítica:** o `changePercent` de `auvp_analitica_get_quotes` vinha com o sinal trocado e comparava com a abertura do dia. Agora é a variação em % sobre o fechamento anterior (`-3.77` é queda de 3,77%), e o primeiro item da lista vem sem ele.
 

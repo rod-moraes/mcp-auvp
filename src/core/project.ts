@@ -1,7 +1,7 @@
 /** Metadados do pacote MCP (espelham package.json / README). */
 export const MCP_GITHUB_REPOSITORY = "https://github.com/rod-moraes/mcp-auvp";
 export const MCP_PACKAGE_NAME = "mcp-auvp";
-export const MCP_PACKAGE_VERSION = "1.1.1";
+export const MCP_PACKAGE_VERSION = "1.1.2";
 
 export function getMcpProjectInfo(): {
   name: string;
