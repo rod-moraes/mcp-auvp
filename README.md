@@ -16,7 +16,7 @@ Você precisa do [Node.js 22.12](https://nodejs.org) ou mais novo, do Google Chr
 **Claude Code**
 
 ```bash
-claude mcp add mcp-auvp -- npx -y github:rod-moraes/mcp-auvp
+claude mcp add mcp-auvp -- npx -y mcp-auvp
 ```
 
 **Cursor, Claude Desktop e outros clientes** — no arquivo de configuração de MCP:
@@ -26,13 +26,13 @@ claude mcp add mcp-auvp -- npx -y github:rod-moraes/mcp-auvp
   "mcpServers": {
     "mcp-auvp": {
       "command": "npx",
-      "args": ["-y", "github:rod-moraes/mcp-auvp"]
+      "args": ["-y", "mcp-auvp"]
     }
   }
 }
 ```
 
-A primeira execução baixa e compila o projeto, o que pode levar mais de 30 segundos. Se o cliente desistir de esperar, tente de novo. No Claude Code, dá para aumentar a espera com `MCP_TIMEOUT=60000`.
+A primeira execução baixa o pacote. Se o cliente desistir de esperar, tente de novo. No Claude Code, dá para aumentar a espera com `MCP_TIMEOUT=60000`.
 
 Vindo da versão 0.1.0? Leia o [guia de migração](CHANGELOG.md).
 
@@ -70,13 +70,13 @@ A página é só leitura, abre apenas no seu computador e funciona enquanto o se
 **Somente leitura.** Esconde e bloqueia tudo que altera a sua conta:
 
 ```json
-"args": ["-y", "github:rod-moraes/mcp-auvp", "--read-only"]
+"args": ["-y", "mcp-auvp", "--read-only"]
 ```
 
 **Só alguns módulos.** Menos tools para o agente carregar:
 
 ```json
-"args": ["-y", "github:rod-moraes/mcp-auvp", "--modules", "analitica,carteira"]
+"args": ["-y", "mcp-auvp", "--modules", "analitica,carteira"]
 ```
 
 **Variáveis de ambiente**

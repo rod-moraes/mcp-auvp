@@ -3,6 +3,7 @@
 ## 1.1.0
 
 - **Painel no navegador:** `auvp_open_dashboard` abre uma página local, só leitura, com visão geral, gastos e orçamento, e investimentos.
+- **Pacote no npm:** a instalação passa a ser `npx -y mcp-auvp`, sem compilar na sua máquina.
 
 ## 1.0.0
 
