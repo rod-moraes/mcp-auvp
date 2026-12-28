@@ -29,7 +29,7 @@ export function createDashboardToolDefinitions(
   return [
     defineTool(
       "auvp_open_dashboard",
-      "Abre no navegador um painel local, só leitura, com visão geral, gastos e orçamento, e investimentos do usuário. Use quando ele pedir um painel ou dashboard. Os dados não passam por esta conversa.",
+      "Abre no navegador um painel local, só leitura, com o mês, os gastos, os investimentos e o mercado do usuário, em abas, widgets e gráficos que ele monta na própria página. Use quando ele pedir um painel ou dashboard. Os dados não passam por esta conversa.",
       openSchema,
       async (client, args) => {
         let server = running.get(client);
