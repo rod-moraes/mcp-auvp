@@ -24,12 +24,13 @@ export function createAuthToolDefinitions(
   enabledModules: readonly AuvpModule[] = ALL_AUVP_MODULES,
 ): ToolDefinition[] {
   return [
-    defineTool(
+    // Fica disponível em --read-only, mas não é inofensiva: `fresh` apaga o login.
+    { ...defineTool(
       "auvp_ensure_auth",
       "Garante o login na AUVP: reaproveita a sessão salva, renova em segundo plano e só abre o navegador se for preciso.",
       ensureAuthSchema,
       async (client, args) => ensureAuth(client, { ...args, modules: enabledModules }),
-    ),
+    ), annotations: { readOnlyHint: false, destructiveHint: true } },
     defineTool(
       "auvp_get_auth_status",
       "Mostra quais sessões estão salvas e quando vencem, sem revelar credenciais.",

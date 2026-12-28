@@ -1,21 +1,25 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { formatAnaliticaRankingResponse } from "../src/analitica/ranking-display.js";
+import { callAuvpTool } from "../src/mcp/registry.js";
 import { fakeApi } from "./helpers/fake-api.js";
 
 const LOGIN_PAGE = "<html><head><title>Login AUVP</title></head></html>";
 
 describe("Analítica: sessão", () => {
-  it("repete rota pública sem o cookie vencido", async () => {
+  it("sem renovação possível, consulta sem o cookie vencido e avisa", async () => {
     const api = fakeApi({
       "GET /api/quotes/WEGE3": (call: { headers: Record<string, string> }) =>
         call.headers.cookie
           ? new Response("{}", { status: 401 })
           : [{ date: "2026-12-01T00:00:00Z", close: "10.5", change_percent: 1 }],
     });
-    api.client.setAnaliticaCookieHeader("kc-id-token=vencido");
-    const response = await api.client.getAnalitica("/api/quotes/WEGE3");
-    expect(response).toHaveLength(1);
-    expect(api.calls).toHaveLength(2);
+    vi.stubEnv("AUVP_ANALITICA_COOKIE", "kc-id-token=vencido");
+    const result = await callAuvpTool(api.client, "auvp_analitica_get_quotes", { code: "WEGE3" });
+    vi.unstubAllEnvs();
+    expect(result.isError).toBeUndefined();
+    expect(JSON.stringify(result.content[1])).toContain("sem login");
+    expect(api.calls.map((call) => Boolean(call.headers.cookie))).toEqual([true, false]);
+    expect(api.client.getAnaliticaCookieHeader()).toBe("kc-id-token=vencido");
   });
 
   it("trata a tela de login com HTTP 200 como 401", async () => {

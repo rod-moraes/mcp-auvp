@@ -91,6 +91,21 @@ describe("Finanças: escrita", () => {
     expect(data.results[1]).toMatchObject({ id: 2, ok: false });
   });
 
+  it("se a sessão vence no meio do lote, não refaz o que já apagou", async () => {
+    const api = fakeApi({ "DELETE /transactions/1": {}, "DELETE /transactions/2": new Response("{}", { status: 401 }) });
+    const { data } = await api.run("auvp_financas_delete_transactions", { transactionIds: [1, 2, 3] });
+    expect(data.results.map((item: { ok: boolean }) => item.ok)).toEqual([true, false, false]);
+    expect(api.calls.map((call) => call.url.pathname)).toEqual(["/transactions/1", "/transactions/2"]);
+  });
+
+  it("não devolve dados pessoais do perfil", async () => {
+    const api = fakeApi({
+      "GET /users/profile": { status: 200, data: { name: "Ana", email: "a@b.c", cpf: "1", month_start_day: 5 } },
+      "GET /access/status": { planType: "x" },
+    });
+    expect((await api.run("auvp_financas_get_profile")).data.profile).toEqual({ name: "Ana", monthStartDay: 5 });
+  });
+
   it("divide e desfaz a divisão", async () => {
     const api = fakeApi({ "POST /transactions/9/split": {}, "DELETE /transactions/9/split": {} });
     const parts = [{ amount: 10, description: "Minha" }, { amount: 5, description: "Outra", ignore: true }];
@@ -102,6 +117,7 @@ describe("Finanças: escrita", () => {
 
   it.each([
     ["auvp_financas_update_budget_goals", { goals: [{ budgetId: 1, value: 60 }] }, "somar 100"],
+    ["auvp_financas_update_budget_goals", { goals: [{ budgetId: 1, value: 50 }, { budgetId: 1, value: 50 }] }, "uma vez"],
     ["auvp_financas_update_transactions", { transactions: [{ transactionId: 1 }] }, "ao menos um campo"],
     ["auvp_financas_create_account", { name: "a", type: "CREDIT", subtype: "CHECKING_ACCOUNT", number: "1", balance: 0 }, "CREDIT_CARD"],
     ["auvp_financas_delete_transactions", { transactionIds: ["1/../2"] }, "Argumentos inválidos"],

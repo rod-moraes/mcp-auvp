@@ -42,8 +42,6 @@ interface RequestOptions {
   extraHeaders?: StringHeaders;
   timeoutMs?: number;
   authTarget?: AuthTarget;
-  /** Repete a chamada sem o cookie salvo (rotas públicas com sessão vencida). */
-  anonymous?: boolean;
 }
 
 type AuthTarget =
@@ -286,7 +284,7 @@ export class AuvpFinancasClient {
     }) as Promise<string>;
   }
 
-  setBearerToken(token: string): void {
+  setBearerToken(token: string | undefined): void {
     this.bearerToken = token;
   }
 
@@ -296,6 +294,16 @@ export class AuvpFinancasClient {
 
   setAnaliticaCookieHeader(cookieHeader: string): void {
     this.analiticaCookieHeader = cookieHeader;
+  }
+
+  /**
+   * Mesmo cliente, sem o cookie da Analítica: um cookie vencido derruba até as
+   * rotas públicas. Não altera o original, que atende outras chamadas.
+   */
+  withoutAnaliticaSession(): AuvpFinancasClient {
+    const view = Object.create(this) as AuvpFinancasClient;
+    view.analiticaCookieHeader = undefined;
+    return view;
   }
 
   clearAnaliticaCookieHeader(): void {
@@ -365,25 +373,7 @@ export class AuvpFinancasClient {
     path: string,
     options: RequestOptions = {},
   ): Promise<unknown> {
-    try {
-      return await this.requestWithRetry(method, path, options);
-    } catch (error) {
-      const canRetryAnonymously =
-        method === "GET" &&
-        options.origin === this.analiticaOrigin &&
-        Boolean(this.analiticaCookieHeader) &&
-        error instanceof AuvpApiError &&
-        error.status === 401;
-      if (!canRetryAnonymously) {
-        throw error;
-      }
-      // Um cookie vencido derruba até as rotas públicas da Analítica.
-      try {
-        return await this.requestWithRetry(method, path, { ...options, anonymous: true });
-      } catch {
-        throw error;
-      }
-    }
+    return this.requestWithRetry(method, path, options);
   }
 
   private async requestWithRetry(
@@ -429,7 +419,6 @@ export class AuvpFinancasClient {
         method !== "GET",
         options.origin,
         options.authTarget,
-        options.anonymous,
       );
 
       const init: RequestInit = {
@@ -519,7 +508,6 @@ export class AuvpFinancasClient {
     includeJsonContentType = false,
     originOverride?: string,
     authTarget?: AuthTarget,
-    anonymous = false,
   ): StringHeaders {
     const origin = originOverride ?? this.origin;
     const target =
@@ -556,7 +544,7 @@ export class AuvpFinancasClient {
       headers["sec-fetch-mode"] = "cors";
       headers["sec-fetch-site"] = "same-origin";
 
-      if (this.analiticaCookieHeader && !anonymous && !hasHeader(headers, "cookie")) {
+      if (this.analiticaCookieHeader && !hasHeader(headers, "cookie")) {
         headers.cookie = this.analiticaCookieHeader;
         Object.assign(headers, xsrfHeaderFromCookie(this.analiticaCookieHeader));
       }

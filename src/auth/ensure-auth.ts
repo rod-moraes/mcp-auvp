@@ -21,6 +21,9 @@ const SILENT_TIMEOUT_MS = 15_000;
 const SILENT_COOLDOWN_MS = 5 * 60_000;
 let silentBlockedUntil = 0;
 
+/** `unavailable`: o site falhou, e um login novo não resolveria. */
+export type ModuleState = "ok" | "login_required" | "unavailable";
+
 export interface EnsureAuthOptions {
   fresh?: boolean;
   forceBrowser?: boolean;
@@ -33,7 +36,7 @@ export interface EnsureAuthResult {
   method: "existing_token" | "silent_browser" | "interactive_browser" | "none";
   message: string;
   /** Situação de cada módulo selecionado: um pode falhar sem derrubar os outros. */
-  modules: Partial<Record<AuvpModule, "ok" | "login_required">>;
+  modules: Partial<Record<AuvpModule, ModuleState>>;
 }
 
 export function applyPersistedAuthToClient(client: AuvpFinancasClient): void {
@@ -65,49 +68,54 @@ function hasAuthMaterial(client: AuvpFinancasClient, moduleName: AuvpModule): bo
   }
 }
 
-async function isModuleAuthenticated(
+async function checkModule(
   client: AuvpFinancasClient,
   moduleName: AuvpModule,
-): Promise<boolean> {
-  if (!hasAuthMaterial(client, moduleName)) return false;
+): Promise<ModuleState> {
+  if (!hasAuthMaterial(client, moduleName)) return "login_required";
   try {
     switch (moduleName) {
       case "financas":
         await client.get("/accounts/list");
-        return true;
+        return "ok";
       case "analitica":
         // `/api/session` responde 200 mesmo sem login.
         await client.getAnalitica("/api/auth/me");
-        return true;
+        return "ok";
       case "comunidade":
-        return !isComunidadeGuestHtml(await client.getComunidadeText("/"));
+        return isComunidadeGuestHtml(await client.getComunidadeText("/"))
+          ? "login_required"
+          : "ok";
       case "carteira":
         await client.getCarteira("/auth/me");
-        return true;
+        return "ok";
       case "minha":
         await client.getMinha("/api/auth/me");
-        return true;
+        return "ok";
       case "dicionario":
-        return true;
+        return "ok";
     }
   } catch (error) {
-    if (error instanceof AuvpApiError && [401, 403].includes(error.status ?? 0)) {
-      return false;
-    }
-    throw error;
+    return error instanceof AuvpApiError && [401, 403].includes(error.status ?? 0)
+      ? "login_required"
+      : "unavailable";
   }
 }
 
-/** Módulos cuja sessão salva não funciona mais. */
-export async function findUnauthenticatedModules(
+type ModuleStates = Partial<Record<AuvpModule, ModuleState>>;
+
+export async function checkModules(
   client: AuvpFinancasClient,
   modules: readonly AuvpModule[],
-): Promise<AuvpModule[]> {
-  const checks = await Promise.all(
-    modules.map(async (name) => ({ name, ok: await isModuleAuthenticated(client, name) })),
+): Promise<ModuleStates> {
+  const entries = await Promise.all(
+    modules.map(async (name) => [name, await checkModule(client, name)] as const),
   );
-  return checks.filter((check) => !check.ok).map((check) => check.name);
+  return Object.fromEntries(entries);
 }
+
+const needingLogin = (states: ModuleStates): AuvpModule[] =>
+  ALL_AUVP_MODULES.filter((name) => states[name] === "login_required");
 
 export async function ensureAuth(
   client: AuvpFinancasClient,
@@ -115,25 +123,30 @@ export async function ensureAuth(
 ): Promise<EnsureAuthResult> {
   const { fresh = false, forceBrowser = false, interactive = true } = options;
   const modules = options.modules ?? ALL_AUVP_MODULES;
+  let states: ModuleStates = {};
+  const check = async (): Promise<AuvpModule[]> => {
+    states = await checkModules(client, modules);
+    return needingLogin(states);
+  };
   const result = (
-    pending: readonly AuvpModule[],
     status: EnsureAuthResult["status"],
     method: EnsureAuthResult["method"],
     message: string,
-  ): EnsureAuthResult => ({
-    status,
-    method,
-    message,
-    modules: Object.fromEntries(
-      modules.map((name) => [name, pending.includes(name) ? "login_required" : "ok"]),
-    ),
-  });
+  ): EnsureAuthResult => {
+    const down = modules.filter((name) => states[name] === "unavailable");
+    return {
+      status,
+      method,
+      message: down.length > 0 ? `${message} Fora do ar agora: ${down.join(", ")}.` : message,
+      modules: states,
+    };
+  };
 
   applyPersistedAuthToClient(client);
-  let pending: readonly AuvpModule[] =
-    forceBrowser || fresh ? modules : await findUnauthenticatedModules(client, modules);
+  const current = await check();
+  let pending: readonly AuvpModule[] = forceBrowser || fresh ? modules : current;
   if (pending.length === 0) {
-    return result([], "authenticated", "existing_token", "As sessões salvas continuam válidas.");
+    return result("authenticated", "existing_token", "As sessões salvas continuam válidas.");
   }
 
   if (!fresh) {
@@ -144,17 +157,16 @@ export async function ensureAuth(
     });
     if (silent) {
       applyPersistedAuthToClient(client);
-      pending = await findUnauthenticatedModules(client, modules);
+      pending = await check();
       if (pending.length === 0) {
         silentBlockedUntil = 0;
-        return result([], "authenticated", "silent_browser", "Sessões renovadas em segundo plano.");
+        return result("authenticated", "silent_browser", "Sessões renovadas em segundo plano.");
       }
     }
   }
 
   if (!interactive) {
     return result(
-      pending,
       "login_required",
       "none",
       `Falta login em: ${pending.join(", ")}. Chame auvp_ensure_auth para abrir o navegador.`,
@@ -164,15 +176,14 @@ export async function ensureAuth(
   const lock = await acquireAuthLoginLock();
   applyPersistedAuthToClient(client);
   if (!lock || (!forceBrowser && !fresh)) {
-    pending = await findUnauthenticatedModules(client, modules);
+    pending = await check();
     if (pending.length === 0) {
       lock?.release();
-      return result([], "authenticated", "existing_token", "Outra janela concluiu o login.");
+      return result("authenticated", "existing_token", "Outra janela concluiu o login.");
     }
   }
   if (!lock) {
     return result(
-      pending,
       "login_required",
       "none",
       "Outra janela está fazendo o login. Tente de novo quando ela concluir.",
@@ -188,7 +199,6 @@ export async function ensureAuth(
     });
     if (!login) {
       return result(
-        pending,
         "login_required",
         "interactive_browser",
         "Login pendente na janela aberta. Conclua o acesso e chame auvp_ensure_auth de novo.",
@@ -197,11 +207,10 @@ export async function ensureAuth(
 
     silentBlockedUntil = 0;
     applyPersistedAuthToClient(client);
-    pending = await findUnauthenticatedModules(client, modules);
+    pending = await check();
     return pending.length === 0
-      ? result([], "authenticated", "interactive_browser", "Login concluído.")
+      ? result("authenticated", "interactive_browser", "Login concluído.")
       : result(
-          pending,
           "failed",
           "interactive_browser",
           `O login foi feito, mas estes módulos ainda recusam a sessão: ${pending.join(", ")}. Os demais funcionam. Tente fresh=true se continuar.`,
@@ -253,7 +262,7 @@ export async function trySilentAuthRefresh(
   });
   if (login) {
     applyPersistedAuthToClient(client);
-    if ((await findUnauthenticatedModules(client, modules)).length === 0) {
+    if (needingLogin(await checkModules(client, modules)).length === 0) {
       return true;
     }
   }

@@ -125,5 +125,5 @@ Gerado por `npm run docs:tools`. Não edite à mão.
 
 | Tool | Tipo | O que faz |
 |---|---|---|
-| `auvp_ensure_auth` | Leitura | Garante o login na AUVP: reaproveita a sessão salva, renova em segundo plano e só abre o navegador se for preciso. |
+| `auvp_ensure_auth` | Altera | Garante o login na AUVP: reaproveita a sessão salva, renova em segundo plano e só abre o navegador se for preciso. |
 | `auvp_get_auth_status` | Leitura | Mostra quais sessões estão salvas e quando vencem, sem revelar credenciais. |

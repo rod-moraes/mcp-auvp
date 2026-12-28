@@ -62,13 +62,8 @@ export function loadPersistedBearerToken(
     );
   }
 
-  if (raw.length === 0) {
-    throw new AuvpConfigError(
-      `AUVP_FINANCAS_ACCESS_TOKEN_FILE at ${filePath} is empty.`,
-    );
-  }
-
-  return stripBearerPrefix(raw);
+  // Arquivo vazio vale como ausente, para o login conseguir recuperar.
+  return raw ? stripBearerPrefix(raw) : undefined;
 }
 
 export function persistBearerToken(
@@ -134,8 +129,6 @@ export function syncBearerTokenFromDisk(
   client: AuvpFinancasClient,
   env: NodeJS.ProcessEnv = process.env,
 ): void {
-  const token = loadPersistedBearerToken(env);
-  if (token) {
-    client.setBearerToken(token);
-  }
+  // Sem arquivo, limpa: após trocar de conta, o token antigo não pode sobrar.
+  client.setBearerToken(loadPersistedBearerToken(env));
 }

@@ -53,15 +53,16 @@ export function serializePayload(
       | string;
     // Reduz na proporção do excesso; sempre avança ao menos um item.
     const ratio = Math.max(0.05, 1 - (size - budget) / target.size);
-    const keep = Math.min(current.length - 1, Math.floor(current.length * ratio));
+    // Nunca esvazia: com um item só, o corte passa para o texto dentro dele.
+    const keep = Math.max(1, Math.min(current.length - 1, Math.floor(current.length * ratio)));
     (target.holder as Record<string | number, unknown>)[target.key] = current.slice(
       0,
-      Math.max(keep, 0),
+      keep,
     );
     const previous = cuts.get(target.path);
     cuts.set(target.path, {
       total: previous?.total ?? current.length,
-      mostrados: Math.max(keep, 0),
+      mostrados: keep,
     });
   }
 

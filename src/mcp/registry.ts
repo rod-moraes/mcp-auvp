@@ -60,7 +60,7 @@ export function listAuvpTools(
   return getToolDefinitions(enabledModules, readOnly).map(
     ({ handler: _handler, risk, ...definition }) => ({
       ...definition,
-      annotations: buildToolAnnotations(risk),
+      annotations: definition.annotations ?? buildToolAnnotations(risk),
     }),
   );
 }
@@ -93,22 +93,33 @@ export async function callAuvpTool(
   try {
     return await handler(client, args ?? {});
   } catch (error) {
-    if (
-      shouldAttemptSilentAuthRefresh(name, error) &&
-      // Com chave de API recusada, renovar a sessão do navegador não resolve.
-      !(name.startsWith("auvp_financas_") && client.hasFinancasApiKey()) &&
-      (await trySilentAuthRefresh(client, modulesForTool(name, enabledModules)))
-    ) {
+    if (!shouldAttemptSilentAuthRefresh(name, error, client)) {
+      return errorResult(formatToolError(error, name));
+    }
+    if (await trySilentAuthRefresh(client, modulesForTool(name, enabledModules))) {
       try {
         return await handler(client, args ?? {});
       } catch (retryError) {
         return errorResult(formatToolError(retryError, name));
       }
     }
-
+    if (name.startsWith("auvp_analitica_") && client.getAuthStatus().hasAnaliticaCookie) {
+      // Sem renovação possível: muito da Analítica é público, então tenta sem login.
+      try {
+        const result = await handler(client.withoutAnaliticaSession(), args ?? {});
+        return { ...result, content: [...result.content, ANONYMOUS_NOTICE] };
+      } catch {
+        // Vale o erro original, que pede login.
+      }
+    }
     return errorResult(formatToolError(error, name));
   }
 }
+
+const ANONYMOUS_NOTICE = {
+  type: "text" as const,
+  text: "Aviso: a sessão da Analítica venceu e esta consulta foi feita sem login. O selo e parte do histórico podem faltar. Chame auvp_ensure_auth para entrar.",
+};
 
 function modulesForTool(
   name: string,
@@ -123,8 +134,11 @@ function modulesForTool(
 function shouldAttemptSilentAuthRefresh(
   name: string,
   error: unknown,
+  client: AuvpFinancasClient,
 ): boolean {
   return (
+    // Com chave de API recusada, renovar a sessão do navegador não resolve.
+    !(name.startsWith("auvp_financas_") && client.hasFinancasApiKey()) &&
     !AUTH_TOOLS_WITHOUT_AUTO_REFRESH.has(name) &&
     error instanceof AuvpApiError &&
     error.status === 401

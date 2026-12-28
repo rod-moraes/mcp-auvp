@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/auth/browser-login.js", () => ({ runBrowserLogin: vi.fn() }));
 import { runBrowserLogin } from "../src/auth/browser-login.js";
-import { ensureAuth, findUnauthenticatedModules, trySilentAuthRefresh } from "../src/auth/ensure-auth.js";
+import { checkModules, ensureAuth, trySilentAuthRefresh } from "../src/auth/ensure-auth.js";
 import { fakeApi } from "./helpers/fake-api.js";
 
 const login = vi.mocked(runBrowserLogin);
@@ -68,7 +68,35 @@ describe("ensureAuth", () => {
 
   it("com chave de API, Finanças não depende do navegador", async () => {
     const api = fakeApi({ "GET /accounts/list": [] }, { financasApiKey: "auvp_x" });
-    expect(await findUnauthenticatedModules(api.client, ["financas"])).toEqual([]);
+    expect(await checkModules(api.client, ["financas"])).toEqual({ financas: "ok" });
+  });
+
+  it("um site fora do ar não impede o login dos outros", async () => {
+    saveToken(3_600);
+    writeFileSync(join(dir, "comunidade"), "ips4_member_id=1; ips4_login_key=x");
+    const api = fakeApi({ "GET /accounts/list": [], "GET /": new Response("", { status: 503 }) });
+    const result = await ensureAuth(api.client, { modules: ["financas", "comunidade"] });
+    expect(result).toMatchObject({ status: "authenticated", modules: { financas: "ok", comunidade: "unavailable" } });
+    expect(result.message).toContain("Fora do ar agora: comunidade");
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it("depois de trocar de conta, não sobra token da conta anterior", async () => {
+    vi.stubEnv("AUVP_CARTEIRA_ACCESS_TOKEN_FILE", join(dir, "carteira"));
+    const api = fakeApi({ "GET /auth/me": { _id: "conta-antiga" }, "GET /accounts/list": [] });
+    api.client.setCarteiraToken("antigo");
+    api.client.setBearerToken("antigo");
+    login.mockResolvedValue(undefined);
+    const result = await ensureAuth(api.client, { interactive: false, modules: ["financas", "carteira"] });
+    expect(result.modules).toEqual({ financas: "login_required", carteira: "login_required" });
+    expect(api.calls).toEqual([]);
+  });
+
+  it("trata arquivo de token vazio como ausente", async () => {
+    writeFileSync(join(dir, "access-token"), "");
+    login.mockResolvedValue(undefined);
+    const result = await ensureAuth(fakeApi({}).client, { interactive: false, modules: ["financas"] });
+    expect(result.status).toBe("login_required");
   });
 
   it("espera antes de tentar de novo uma renovação que falhou", async () => {

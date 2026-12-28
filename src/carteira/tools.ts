@@ -89,7 +89,12 @@ export const carteiraToolDefinitions: ToolDefinition[] = [
     "auvp_carteira_record_movement",
     "Registra compra ou venda já feita: soma ou subtrai a quantidade do ativo ou, em renda fixa, o valor em reais.",
     movementSchema,
-    async (client, args) => recordMovement(client, args),
+    async (client, args) => {
+      // Em fila: a venda de renda fixa lê o saldo antes de gravar.
+      const movement = lastMovement.then(() => recordMovement(client, args));
+      lastMovement = movement.catch(() => undefined);
+      return movement;
+    },
     "destructive",
   ),
   defineTool(
@@ -110,10 +115,13 @@ export const carteiraToolDefinitions: ToolDefinition[] = [
     "auvp_carteira_update_investment_goals",
     "Substitui as metas por classe. Envie todas as classes, somando 100.",
     goalsSchema,
-    async (client, args) =>
-      client.patchCarteira(`/users/${requireId(await getUser(client))}`, {
+    async (client, args) => {
+      // A resposta é o cadastro inteiro do usuário; devolve só o que mudou.
+      await client.patchCarteira(`/users/${requireId(await getUser(client))}`, {
         investimentGoals: args.goals,
-      }),
+      });
+      return { goals: args.goals };
+    },
     "destructive",
   ),
   defineTool(
@@ -151,6 +159,8 @@ export const carteiraToolDefinitions: ToolDefinition[] = [
     "destructive",
   ),
 ];
+
+let lastMovement: Promise<unknown> = Promise.resolve();
 
 const FIXED_INCOME_TYPES = new Set(["rendafixa", "rendafixa_internacional"]);
 

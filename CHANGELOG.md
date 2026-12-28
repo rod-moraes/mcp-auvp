@@ -38,7 +38,9 @@ A nova `auvp_carteira_record_movement` pede `quantity` ou `reais` conforme o ati
 - A Carteira recusava notas negativas, que são válidas.
 - A Comunidade escondia tópicos não lidos e trocava a data da última resposta.
 - O arquivo com os cookies do navegador podia ser lido por outros usuários do computador.
-- Cookies de um site não são mais enviados a outro.
+- Analítica e Comunidade recebiam os cookies de todos os sites da AUVP, inclusive o token de Finanças e a identidade do SSO. Agora cada uma recebe só os seus. Para trocar os arquivos antigos, peça um login com `forceBrowser: true`.
+- Ao trocar de conta, o token anterior de Finanças ou da Carteira podia continuar em uso até reiniciar.
+- Fechar a janela de login sem concluir travava os logins seguintes.
 
 ### Por baixo
 

@@ -68,6 +68,8 @@ export function syncCarteiraTokenFromDisk(
   const token = loadPersistedCarteiraToken(env);
   if (token) {
     client.setCarteiraToken(token);
+  } else {
+    client.clearCarteiraToken();
   }
 }
 

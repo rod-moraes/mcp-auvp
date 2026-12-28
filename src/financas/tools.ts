@@ -1,3 +1,4 @@
+import { AuvpApiError } from "../core/errors.js";
 import type { AuvpFinancasClient } from "../core/http-client.js";
 import { defineTool, type ToolDefinition } from "../mcp/tool-utils.js";
 import {
@@ -60,8 +61,19 @@ export const financasToolDefinitions: ToolDefinition[] = [
         client.get("/users/profile"),
         client.get("/access/status"),
       ]);
-      const { email: _email, ...rest } = unwrapData(profile) as Record<string, unknown>;
-      return { profile: rest, access };
+      const data = unwrapData(profile) as Record<string, unknown>;
+      // Lista fechada, para um campo pessoal novo na API não vazar.
+      return {
+        profile: compact({
+          name: data.name,
+          monthlyIncome: data.monthly_income,
+          financialGoals: data.financial_goals,
+          monthStartDay: data.month_start_day,
+          currentReferenceMonth: data.current_reference_month,
+          connectedAccounts: data.connected_accounts_count,
+        }),
+        access,
+      };
     },
   ),
   defineTool(
@@ -295,13 +307,8 @@ export const financasToolDefinitions: ToolDefinition[] = [
     "auvp_financas_delete_transactions",
     "Remove transações. Confirme com o usuário antes.",
     deleteTransactionsSchema,
-    async (client, args) => {
-      const results = [];
-      for (const id of args.transactionIds) {
-        results.push({ id, result: await client.delete(`/transactions/${id}`) });
-      }
-      return results;
-    },
+    async (client, args) =>
+      runBatch(args.transactionIds, (id) => client.delete(`/transactions/${id}`)),
     "destructive",
   ),
   defineTool(
@@ -367,17 +374,41 @@ async function updateTransactions(
   client: AuvpFinancasClient,
   changes: readonly TransactionChange[],
 ): Promise<unknown> {
-  const results = [];
-  // Uma a uma: assim o agente sabe exatamente quais foram gravadas.
-  for (const { transactionId, date, ...fields } of changes) {
-    const body = { ...fields, ...(date ? { date: toTransactionDate(date) } : {}) };
+  const byId = new Map(changes.map((change) => [change.transactionId, change]));
+  return runBatch([...byId.keys()], (id) => {
+    const { transactionId: _id, date, ...fields } = byId.get(id)!;
+    return client.patch(`/transactions/${id}`, {
+      ...fields,
+      ...(date ? { date: toTransactionDate(date) } : {}),
+    });
+  });
+}
+
+/**
+ * Grava um item por vez e diz o que aconteceu com cada um. Um 401 só sobe, para
+ * renovar a sessão e repetir, enquanto nada foi gravado: depois disso, repetir
+ * o lote refaria o que já deu certo.
+ */
+async function runBatch(
+  ids: readonly number[],
+  write: (id: number) => Promise<unknown>,
+): Promise<{ results: Array<{ id: number; ok: boolean; error?: string }> }> {
+  const results: Array<{ id: number; ok: boolean; error?: string }> = [];
+  let expired = false;
+  for (const id of ids) {
+    if (expired) {
+      results.push({ id, ok: false, error: "Não tentada: a sessão venceu. Envie de novo." });
+      continue;
+    }
     try {
-      await client.patch(`/transactions/${transactionId}`, body);
-      results.push({ id: transactionId, ok: true });
+      await write(id);
+      results.push({ id, ok: true });
     } catch (error) {
-      if (changes.length === 1) throw error;
+      expired = error instanceof AuvpApiError && error.status === 401;
+      const nothingWritten = !results.some((result) => result.ok);
+      if (ids.length === 1 || (expired && nothingWritten)) throw error;
       results.push({
-        id: transactionId,
+        id,
         ok: false,
         error: error instanceof Error ? error.message : String(error),
       });

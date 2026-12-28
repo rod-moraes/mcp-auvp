@@ -30,6 +30,11 @@ describe("tools/list", () => {
     }
   });
 
+  it("não anuncia o login como inofensivo, mas o mantém no modo somente leitura", () => {
+    const tool = listAuvpTools(undefined, true).find(({ name }) => name === "auvp_ensure_auth");
+    expect(tool?.annotations).toEqual({ readOnlyHint: false, destructiveHint: true });
+  });
+
   it("mantém a lista abaixo de 45 mil caracteres", () => {
     expect(JSON.stringify(listAuvpTools()).length).toBeLessThan(45_000);
   });

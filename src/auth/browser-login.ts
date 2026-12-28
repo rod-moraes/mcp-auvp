@@ -62,7 +62,6 @@ export interface BrowserLoginResult {
   captured: CapturedModules;
 }
 
-let activeLogin: Promise<BrowserLoginResult | undefined> | null = null;
 let openInteractiveContext: BrowserContext | null = null;
 
 async function loadPlaywright() {
@@ -160,20 +159,6 @@ async function captureAnaliticaCookies(
 ): Promise<string | undefined> {
   console.error("[mcp-auvp] Coletando cookies do Analítica…");
 
-  page.on("framenavigated", (frame) => {
-    if (frame !== page.mainFrame()) {
-      return;
-    }
-
-    const url = frame.url();
-    if (
-      url.includes("analitica.auvp.com.br") ||
-      url.includes("/api/auth/signin/callback")
-    ) {
-      console.error(`[mcp-auvp] Analítica: ${url}`);
-    }
-  });
-
   try {
     await page.goto(ANALITICA_SIGNIN_URL, {
       waitUntil: "domcontentloaded",
@@ -196,7 +181,7 @@ async function captureAnaliticaCookies(
   while (Date.now() < deadline) {
     let header = "";
     try {
-      header = buildCookieHeaderFromPlaywrightCookies(await context.cookies());
+      header = buildCookieHeaderFromPlaywrightCookies(await context.cookies(ANALITICA_ORIGIN));
     } catch {
       break;
     }
@@ -256,7 +241,7 @@ async function captureComunidadeCookies(
   while (Date.now() < deadline) {
     let header = "";
     try {
-      header = buildCookieHeaderFromPlaywrightCookies(await context.cookies());
+      header = buildCookieHeaderFromPlaywrightCookies(await context.cookies(COMUNIDADE_HOME_URL));
     } catch {
       break;
     }
@@ -442,7 +427,7 @@ async function tryReadTokenFromOpenInteractiveContext(): Promise<
 
   try {
     const page = await getOrCreatePage(openInteractiveContext);
-    return waitForAccessToken(openInteractiveContext, page, 1_000);
+    return await waitForAccessToken(openInteractiveContext, page, 1_000);
   } catch {
     return undefined;
   }
@@ -595,6 +580,10 @@ async function runInteractiveBrowserLogin(
 
   const context = await launchPersistentContext(profileDir, false);
   openInteractiveContext = context;
+  // O usuário pode fechar a janela sem concluir: o próximo login precisa abrir outra.
+  context.on("close", () => {
+    if (openInteractiveContext === context) openInteractiveContext = null;
+  });
   const page = await getOrCreatePage(context);
 
   page.on("framenavigated", (frame) => {
@@ -643,7 +632,7 @@ async function runInteractiveBrowserLogin(
     );
   } finally {
     if (openInteractiveContext) {
-      const token = await readAccessToken(openInteractiveContext);
+      const token = await readAccessToken(openInteractiveContext).catch(() => undefined);
       if (token) {
         await closeInteractiveBrowser();
       }
@@ -680,19 +669,47 @@ async function runBrowserLoginInternal(
 export async function runBrowserLogin(
   options: BrowserLoginOptions = {},
 ): Promise<BrowserLoginResult | undefined> {
-  if (activeLogin) {
-    console.error(
-      "[mcp-auvp] Login já em andamento, aguardando a tentativa atual…",
-    );
-    return activeLogin;
-  }
-
-  activeLogin = runBrowserLoginInternal(options).finally(() => {
-    activeLogin = null;
-  });
-
-  return activeLogin;
+  return browserLogins.run(options);
 }
+
+type LoginRunner = (
+  options: BrowserLoginOptions,
+) => Promise<BrowserLoginResult | undefined>;
+
+/**
+ * Um navegador por vez. Só aproveita a tentativa em andamento quando ela cobre
+ * o pedido; do contrário, uma troca de conta receberia o login da conta antiga.
+ */
+export function createLoginQueue(runner: LoginRunner): { run: LoginRunner } {
+  let active:
+    | { options: BrowserLoginOptions; result: Promise<BrowserLoginResult | undefined> }
+    | undefined;
+
+  const covers = (current: BrowserLoginOptions, wanted: BrowserLoginOptions): boolean =>
+    Boolean(current.headless) === Boolean(wanted.headless) &&
+    Boolean(current.fresh) === Boolean(wanted.fresh) &&
+    (wanted.modules ?? ALL_AUVP_MODULES).every((name) =>
+      (current.modules ?? ALL_AUVP_MODULES).includes(name),
+    );
+
+  return {
+    async run(options) {
+      while (active) {
+        if (covers(active.options, options)) return active.result;
+        // Com a janela aberta, a renovação silenciosa não espera o usuário.
+        if (options.headless && !active.options.headless) return undefined;
+        await active.result.catch(() => undefined);
+      }
+      const result = runner(options).finally(() => {
+        active = undefined;
+      });
+      active = { options, result };
+      return result;
+    },
+  };
+}
+
+const browserLogins = createLoginQueue(runBrowserLoginInternal);
 
 function normalizeCarteiraToken(raw: unknown): string | undefined {
   if (typeof raw !== "string") return undefined;

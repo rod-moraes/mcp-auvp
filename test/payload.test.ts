@@ -28,6 +28,15 @@ describe("serializePayload", () => {
     expect(serializePayload(nested, 5_000).length).toBeLessThanOrEqual(5_000);
   });
 
+  it("nunca esvazia a lista: corta o texto do item que sobrou", () => {
+    const posts = [{ content: "a".repeat(70_000) }, { content: "b".repeat(70_000) }];
+    const text = serializePayload({ posts }, 60_000);
+    const { dados } = JSON.parse(text);
+    expect(text.length).toBeLessThanOrEqual(60_000);
+    expect(dados.posts).toHaveLength(1);
+    expect(dados.posts[0].content.length).toBeGreaterThan(20_000);
+  });
+
   it("aceita um limite próprio e ignora valores inválidos", () => {
     expect(getMaxResponseChars({ AUVP_MAX_RESPONSE_CHARS: "20000" })).toBe(20_000);
     expect(getMaxResponseChars({ AUVP_MAX_RESPONSE_CHARS: "abc" })).toBe(60_000);

@@ -134,8 +134,10 @@ await Promise.all(
         console.log(`ok ${tool.name} ${Date.now() - startedAt}ms ${text.length}B${empty}${cut}`);
       } catch (error) {
         failures += 1;
+        // O corpo do erro pode trazer dados da conta: mostra só o código HTTP.
         const message = error instanceof Error ? error.message : String(error);
-        console.log(`XX ${tool.name} ${Date.now() - startedAt}ms ${message.slice(0, 220)}`);
+        const reason = message.match(/HTTP \d{3}/)?.[0] ?? message.split(/https?:|Body:/)[0];
+        console.log(`XX ${tool.name} ${Date.now() - startedAt}ms ${reason?.slice(0, 120)}`);
       }
     }
   }),

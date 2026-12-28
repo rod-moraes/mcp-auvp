@@ -202,7 +202,11 @@ export const updateTransactionsSchema = z
           .refine(changesPresent, "Informe ao menos um campo para alterar."),
       )
       .min(1)
-      .max(100),
+      .max(100)
+      .refine(
+        (items) => new Set(items.map((item) => item.transactionId)).size === items.length,
+        "Cada transação só pode aparecer uma vez.",
+      ),
   })
   .strict();
 
@@ -254,6 +258,10 @@ export const budgetGoalsSchema = z
     goals: z
       .array(z.object({ budgetId: idSchema, value: z.number().min(0).max(100) }).strict())
       .min(1)
+      .refine(
+        (goals) => new Set(goals.map((goal) => goal.budgetId)).size === goals.length,
+        "Cada orçamento só pode aparecer uma vez.",
+      )
       .refine(
         (goals) => Math.abs(goals.reduce((sum, goal) => sum + goal.value, 0) - 100) < 0.01,
         "Os percentuais precisam somar 100.",

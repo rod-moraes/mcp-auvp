@@ -97,6 +97,7 @@ Os endereços dos sites também podem ser trocados; veja [`src/core/config.ts`](
 | Erro 401 ou "login_required" | Peça ao agente para fazer login na AUVP |
 | O Chrome não abre | Instale o Google Chrome ou rode `npx playwright-core install chromium` |
 | Só um módulo recusa a sessão | Entre uma vez no site dele e peça o login com `fresh: true` |
+| Aviso de consulta feita sem login | A sessão da Analítica venceu. Peça para fazer login |
 | Erro 403 | O seu plano não inclui essa consulta |
 | Resposta com `cortes` | Ela passou do tamanho máximo. Peça um período menor ou a próxima página |
 
