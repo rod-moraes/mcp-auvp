@@ -53,5 +53,6 @@
     "model-context-protocol",
     "financas",
     "investimentos"
-  ]
+  ],
+  "license": "MIT"
 }

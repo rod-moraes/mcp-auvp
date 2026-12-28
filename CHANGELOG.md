@@ -27,6 +27,10 @@ A nova `auvp_carteira_record_movement` pede `quantity` ou `reais` conforme o ati
 - **Modo somente leitura** com `--read-only`, e indicação de risco em todas as tools.
 - **Chave de API oficial de Finanças** em `AUVP_FINANCAS_API_KEY`. Ainda não foi testada com uma chave real.
 
+### Licença
+
+- O projeto agora declara a licença [MIT](LICENSE).
+
 ### Correções
 
 - A renovação em segundo plano falhava para quem não tinha o Chromium do Playwright, e derrubava o login inteiro. Agora usa o Chrome instalado.

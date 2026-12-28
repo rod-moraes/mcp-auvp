@@ -112,3 +112,7 @@ npm run docs:tools  # atualiza docs/TOOLS.md
 ```
 
 Cada módulo fica em `src/<módulo>/`: `schemas.ts` descreve os parâmetros, `tools.ts` define as tools e `project.ts`, quando existe, enxuga a resposta. Para criar uma tool, use `defineTool` e informe o risco (`read`, `write` ou `destructive`). O `verify` mostra só situação, tempo e tamanho, nunca o conteúdo da conta.
+
+## Licença
+
+[MIT](LICENSE).
