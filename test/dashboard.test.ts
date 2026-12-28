@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { DashboardData, isSectionName, shiftMonth, type CallTool } from "../src/dashboard/data.js";
 import { mkdtemp, readFile, readdir, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { fileLayout, layoutPath, memoryLayout, type LayoutStore } from "../src/dashboard/layout.js";
 import { startDashboardServer, type DashboardServer } from "../src/dashboard/server.js";
 import { ALL_AUVP_MODULES } from "../src/mcp/modules.js";
@@ -324,7 +324,8 @@ describe("arquivo do layout", () => {
     expect(await store.write({ tabs: "x", revision: "r2", base: "r1" })).toBe("invalid");
     expect(await store.write({ tabs, revision: "r2" })).toBe("stale");
     expect(await fileLayout(path).read()).toEqual({ tabs, revision: "r1" });
-    expect((await stat(path)).mode & 0o777).toBe(0o600);
+    // No Windows não há permissão POSIX: a pasta do usuário já é só dele.
+    if (process.platform !== "win32") expect((await stat(path)).mode & 0o777).toBe(0o600);
     // Gravações seguidas, sem esperar a resposta de cada uma.
     await Promise.all([2, 3, 4].map((step) => store.write({ tabs, base: `r${step - 1}`, revision: `r${step}`, prefs: { visits: { "https://auvp.com.br/": step } } })));
     expect(await store.read()).toEqual({ tabs, revision: "r4", prefs: { visits: { "https://auvp.com.br/": 4 } } });
@@ -342,7 +343,7 @@ describe("arquivo do layout", () => {
   });
 
   it("deixa trocar o lugar do arquivo", () => {
-    expect(layoutPath({ AUVP_DASHBOARD_LAYOUT_FILE: "/tmp/x.json" })).toBe("/tmp/x.json");
+    expect(layoutPath({ AUVP_DASHBOARD_LAYOUT_FILE: "/tmp/x.json" })).toBe(resolve("/tmp/x.json"));
     expect(layoutPath({})).toMatch(/\.auvp-financas[\\/]dashboard\.json$/);
   });
 });
