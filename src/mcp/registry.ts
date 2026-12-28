@@ -8,6 +8,7 @@ import { AuvpApiError } from "../core/errors.js";
 import { analiticaToolDefinitions } from "../analitica/tools.js";
 import { financasToolDefinitions } from "../financas/tools.js";
 import { carteiraToolDefinitions } from "../carteira/tools.js";
+import { createDashboardToolDefinitions } from "../dashboard/tools.js";
 import { dicionarioToolDefinitions } from "../dicionario/tools.js";
 import { syncMinhaCookieFromDisk } from "../minha/auth.js";
 import { minhaToolDefinitions } from "../minha/tools.js";
@@ -41,6 +42,10 @@ function getToolDefinitions(
 ): ToolDefinition[] {
   const definitions = [
     ...createAuthToolDefinitions(enabledModules),
+    // O painel usa as mesmas tools, sempre em modo somente leitura.
+    ...createDashboardToolDefinitions(enabledModules, (client, name, args) =>
+      callAuvpTool(client, name, args, enabledModules, true),
+    ),
     ...enabledModules.flatMap((moduleName) => toolDefinitionsByModule[moduleName]),
   ];
   return readOnly

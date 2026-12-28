@@ -7,7 +7,7 @@ const SECTIONS: ReadonlyArray<[prefix: string, title: string]> = [
   ["auvp_comunidade_", "Comunidade"],
   ["auvp_minha_", "Minha AUVP"],
   ["auvp_dicionario_", "Dicionário do Mercado"],
-  ["auvp_", "Login"],
+  ["auvp_", "Login e painel"],
 ];
 
 export function renderToolsDoc(): string {

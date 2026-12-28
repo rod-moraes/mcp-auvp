@@ -1,5 +1,13 @@
 # Mudanças
 
+## 1.1.0
+
+- **Painel no navegador:** `auvp_open_dashboard` abre uma página local, só leitura, com três abas prontas: visão geral, gastos e investimentos.
+- **Painel modular:** crie abas e monte cada uma com mais de 40 widgets, arrastando para a posição e a largura que quiser. O arranjo fica salvo no seu computador.
+- **Gráficos do seu jeito:** escolha entre 20 conjuntos de dados e 15 formas de desenhar, com prévia ao vivo: renda e gastos, categorias, seus ativos contra o CDI, carteira contra o alvo, preço de ativos, ativo contra CDI e Ibovespa e outros.
+- **No painel:** avisos do que precisa de atenção, ritmo de gasto até o fim do ciclo, simulador de aporte, filtros e CSV nas transações, links para as telas da AUVP, tema claro ou escuro e atalhos de teclado.
+- **Pacote no npm:** a instalação passa a ser `npx -y mcp-auvp`, sem compilar na sua máquina.
+
 ## 1.0.0
 
 Versão com quebra de compatibilidade. Para continuar na anterior, fixe a tag: `github:rod-moraes/mcp-auvp#v0.1.0`.

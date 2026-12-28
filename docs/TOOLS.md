@@ -133,9 +133,10 @@ Gerado por `npm run docs:tools`. Não edite à mão.
 | `auvp_dicionario_search_terms` | Leitura | Pesquisa termos do mercado financeiro no Dicionário da AUVP, por texto, categoria ou letra. |
 | `auvp_dicionario_get_term` | Leitura | Definição completa de um termo do Dicionário. |
 
-## Login (2)
+## Login e painel (3)
 
 | Tool | Tipo | O que faz |
 |---|---|---|
 | `auvp_ensure_auth` | Altera | Garante o login na AUVP: reaproveita a sessão salva, renova em segundo plano e só abre o navegador se for preciso. |
 | `auvp_get_auth_status` | Leitura | Mostra quais sessões estão salvas e quando vencem, sem revelar credenciais. |
+| `auvp_open_dashboard` | Leitura | Abre no navegador um painel local, só leitura, com o mês, os gastos, os investimentos e o mercado do usuário, em abas, widgets e gráficos que ele monta na própria página. Use quando ele pedir um painel ou dashboard. Os dados não passam por esta conversa. |

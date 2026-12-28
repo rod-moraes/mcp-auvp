@@ -1,6 +1,6 @@
 {
   "name": "mcp-auvp",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Servidor MCP da AUVP: Finanças, Analítica, Comunidade, Carteira, Dicionário e Minha AUVP.",
   "type": "module",
   "repository": {
@@ -12,6 +12,7 @@
     "url": "https://github.com/rod-moraes/mcp-auvp/issues"
   },
   "files": [
+    "assets",
     "bin",
     "dist",
     "README.md",
@@ -29,6 +30,7 @@
     "discover:all": ".venv-scrapling/bin/python scripts/discover_endpoints.py all",
     "typecheck": "tsc --noEmit",
     "verify": "tsx scripts/verify-tools.ts",
+    "dashboard:demo": "tsx scripts/dashboard-demo.ts",
     "check": "npm run typecheck && npm test && npm run build",
     "prepublishOnly": "npm run check",
     "docs:tools": "tsx scripts/generate-tools-doc.ts"
