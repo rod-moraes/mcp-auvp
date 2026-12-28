@@ -6,7 +6,7 @@ import {
   assetIdSchema,
   contributionSchema,
   countrySchema,
-  createAssetSchema,
+  createAssetsSchema,
   createQuestionSchema,
   diagramSchema,
   goalsSchema,
@@ -46,7 +46,7 @@ export const carteiraToolDefinitions: ToolDefinition[] = [
   ),
   defineTool(
     "auvp_carteira_search_asset_suggestions",
-    "Ativos que podem ser adicionados à Carteira, por classe e texto.",
+    "Ativos que podem ser adicionados à Carteira, com cotação e a nota do gestor da AUVP (ForceStrength).",
     suggestionSchema,
     async (client, args) => client.getCarteira("/assets/sugestions", args),
   ),
@@ -57,14 +57,12 @@ export const carteiraToolDefinitions: ToolDefinition[] = [
     async (client, args) => searchCountryRatings(client, args.query, args.limit),
   ),
   defineTool(
-    "auvp_carteira_create_asset",
-    "Adiciona um ativo à Carteira.",
-    createAssetSchema,
-    async (client, args) =>
-      client.postCarteira("/users/assets", {
-        ...args,
-        updatedBy: requireId(await getUser(client)),
-      }),
+    "auvp_carteira_create_assets",
+    "Adiciona um ou vários ativos à Carteira. Se um código não existir, nenhum é adicionado.",
+    createAssetsSchema,
+    // `/users/assets` aceita ativo sem vínculo e o deixa sem cotação; esta rota
+    // liga cada código ao ativo da AUVP.
+    async (client, args) => client.postCarteira("/users/assets/many", args.assets),
     "write",
   ),
   defineTool(

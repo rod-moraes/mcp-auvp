@@ -25,7 +25,7 @@ const assetFields = {
     .max(100)
     .optional()
     .describe("Nota: respostas SIM menos NÃO; pode ser negativa"),
-  useForcedStrength: z.boolean().optional().describe("true: usa a nota digitada"),
+  useForcedStrength: z.boolean().optional().describe("true: usa a nota do gestor da AUVP no lugar da sua"),
   alocation: z.string().min(1).optional(),
 };
 
@@ -36,7 +36,41 @@ export const portfolioSchema = z
   })
   .strict();
 export const assetIdSchema = z.object({ assetId: id }).strict();
-export const createAssetSchema = z.object(assetFields).strict();
+const FIXED_INCOME = new Set<string>(["rendafixa", "rendafixa_internacional"]);
+export const createAssetsSchema = z
+  .object({
+    assets: z
+      .array(
+        z
+          .object({
+            name: z.string().min(1).describe("Código do ativo, ou nome livre em renda fixa"),
+            type: assetType,
+            amount: z.number().positive().optional().describe("Quantidade; fora da renda fixa"),
+            value: z.number().positive().optional().describe("Em reais; só renda fixa"),
+            strength: assetFields.strength.describe("Nota; só renda fixa e cripto"),
+            useForcedStrength: assetFields.useForcedStrength,
+            alocation: z.string().min(1).optional().describe("Onde está custodiado"),
+          })
+          .strict()
+          .refine(
+            (asset) =>
+              FIXED_INCOME.has(asset.type)
+                ? asset.value !== undefined && asset.amount === undefined
+                : asset.amount !== undefined && asset.value === undefined,
+            "Renda fixa pede value, em reais; as outras classes, amount.",
+          )
+          .refine(
+            (asset) =>
+              asset.strength === undefined ||
+              FIXED_INCOME.has(asset.type) ||
+              asset.type === "criptomoedas",
+            "Em ações e fundos, a nota vem de answer_diagram ou de useForcedStrength.",
+          ),
+      )
+      .min(1)
+      .max(100),
+  })
+  .strict();
 export const updateAssetSchema = z
   .object({ assetId: id, ...z.object(assetFields).partial().shape })
   .strict()

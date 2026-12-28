@@ -1,15 +1,16 @@
 import { defineTool, type ToolDefinition } from "../mcp/tool-utils.js";
-import { listComunidadeForumTopics } from "./forum-topics.js";
+import { listComunidadeForumTopics, parseForumTopicsHtml } from "./forum-topics.js";
 import { listComunidadeForums } from "./forums.js";
 import { listComunidadeNotifications } from "./notifications.js";
 import {
   emptySchema,
+  feedSchema,
   forumTopicsSchema,
   leaderboardSchema,
   searchSchema,
   topicSchema,
 } from "./schemas.js";
-import { searchComunidade } from "./search.js";
+import { parseComunidadeSearchHtml, searchComunidade } from "./search.js";
 import { getComunidadeTopic } from "./topic.js";
 import { getComunidadeMostSolved, getComunidadeTopContributors } from "./widgets.js";
 
@@ -46,6 +47,17 @@ export const comunidadeToolDefinitions: ToolDefinition[] = [
     "Tópicos recentes de um fórum.",
     forumTopicsSchema,
     async (client, args) => listComunidadeForumTopics(client, args),
+  ),
+  defineTool(
+    "auvp_comunidade_list_feed",
+    "O que há de novo para o usuário na Comunidade: conteúdo não lido ou tópicos que ele segue.",
+    feedSchema,
+    async (client, args) => ({
+      topics:
+        args.feed === "followed"
+          ? parseForumTopicsHtml(await client.getComunidadeText("/followed/"))
+          : parseComunidadeSearchHtml(await client.getComunidadeText("/discover/unread/")),
+    }),
   ),
   defineTool(
     "auvp_comunidade_list_notifications",

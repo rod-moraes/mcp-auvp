@@ -37,6 +37,9 @@ export const topicSchema = z
   })
   .strict();
 
+export const feedSchema = z
+  .object({ feed: z.enum(["unread", "followed"]).default("unread") })
+  .strict();
 export const leaderboardSchema = z
   .object({
     kind: z.enum(["contributors", "solved"]).describe("Quem mais responde ou mais resolve"),

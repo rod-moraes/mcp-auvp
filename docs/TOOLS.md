@@ -91,9 +91,9 @@ Gerado por `npm run docs:tools`. Não edite à mão.
 |---|---|---|
 | `auvp_carteira_get_portfolio` | Leitura | Carteira do Diagrama do Cerrado: ativos com nota e valor, total e meta de cada classe e dólar usado. Só ativos com nota acima de zero recebem aporte. |
 | `auvp_carteira_calculate_contribution` | Cria | Calcula pela AUVP onde investir um novo aporte. Não compra nada, mas a AUVP pode guardar o valor informado. |
-| `auvp_carteira_search_asset_suggestions` | Leitura | Ativos que podem ser adicionados à Carteira, por classe e texto. |
+| `auvp_carteira_search_asset_suggestions` | Leitura | Ativos que podem ser adicionados à Carteira, com cotação e a nota do gestor da AUVP (ForceStrength). |
 | `auvp_carteira_search_country_ratings` | Leitura | Risco de países (S&P, Moody's, Fitch), índice principal, ETFs e empresas do mapa da Carteira. |
-| `auvp_carteira_create_asset` | Cria | Adiciona um ativo à Carteira. |
+| `auvp_carteira_create_assets` | Cria | Adiciona um ou vários ativos à Carteira. Se um código não existir, nenhum é adicionado. |
 | `auvp_carteira_update_asset` | Altera | Altera campos de um ativo da Carteira. |
 | `auvp_carteira_delete_asset` | Altera | Remove um ativo da Carteira. Irreversível: confirme com o usuário antes. |
 | `auvp_carteira_record_movement` | Altera | Registra compra ou venda já feita: soma ou subtrai a quantidade do ativo ou, em renda fixa, o valor em reais. |
@@ -104,7 +104,7 @@ Gerado por `npm run docs:tools`. Não edite à mão.
 | `auvp_carteira_delete_question` | Altera | Remove uma pergunta do Diagrama. Irreversível: confirme com o usuário antes. |
 | `auvp_carteira_reset_questions` | Altera | Troca as perguntas do Diagrama pelo modelo ou pelas padrão da AUVP. Confirme com o usuário antes. |
 
-## Comunidade (6)
+## Comunidade (7)
 
 | Tool | Tipo | O que faz |
 |---|---|---|
@@ -112,6 +112,7 @@ Gerado por `npm run docs:tools`. Não edite à mão.
 | `auvp_comunidade_get_topic` | Leitura | Lê um tópico: post original e respostas, com marca de quem é do Time AUVP. |
 | `auvp_comunidade_list_forums` | Leitura | Fóruns da Comunidade, com id e slug. |
 | `auvp_comunidade_list_forum_topics` | Leitura | Tópicos recentes de um fórum. |
+| `auvp_comunidade_list_feed` | Leitura | O que há de novo para o usuário na Comunidade: conteúdo não lido ou tópicos que ele segue. |
 | `auvp_comunidade_list_notifications` | Leitura | Notificações do usuário na Comunidade. |
 | `auvp_comunidade_get_leaderboard` | Leitura | Membros que mais respondem ou mais resolvem dúvidas. |
 

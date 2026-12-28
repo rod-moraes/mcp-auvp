@@ -59,6 +59,28 @@ describe("recorrências e transferências", () => {
   });
 });
 
+describe("cadastro de ativos na Carteira", () => {
+  it("usa a rota que liga o ativo à cotação", async () => {
+    const api = fakeApi({ "POST /users/assets/many": { insertedCount: 1 } });
+    api.client.setCarteiraToken("t");
+    const assets = [{ name: "PETR4", type: "acoes_nacionais", amount: 10 }];
+    await api.run("auvp_carteira_create_assets", { assets });
+    expect(api.calls.at(-1)).toMatchObject({ method: "POST", body: assets });
+  });
+
+  it.each<[object, string]>([
+    [{ name: "PETR4", type: "acoes_nacionais", value: 10 }, "amount"],
+    [{ name: "CDB", type: "rendafixa", amount: 1 }, "value"],
+    [{ name: "PETR4", type: "acoes_nacionais", amount: 1, strength: 5 }, "nota"],
+  ])("recusa %j", async (asset, message) => {
+    const api = fakeApi({});
+    const { isError, text } = await api.run("auvp_carteira_create_assets", { assets: [asset] });
+    expect(isError).toBe(true);
+    expect(text).toContain(message);
+    expect(api.calls).toEqual([]);
+  });
+});
+
 it("distingue bloqueio do site de falta de plano", async () => {
   const reply = (body: string) => new Response(body, { status: 403 });
   const blocked = fakeApi({ "GET /loans": reply("<html><title>403 Forbidden</title><center>cloudflare</center></html>") });

@@ -7,7 +7,7 @@ Versão com quebra de compatibilidade. Para continuar na anterior, fixe a tag: `
 ### Antes de atualizar
 
 - O Node mínimo passou de 20.18 para **22.12**.
-- 73 tools mudaram de nome, foram juntadas ou saíram. A tabela está no fim desta página.
+- 74 tools mudaram de nome, foram juntadas ou saíram. A tabela está no fim desta página.
 - As datas agora são sempre `YYYY-MM-DD` e os meses `YYYY-MM`. O servidor converte para o formato de cada site.
 - As respostas trazem só os campos úteis, em JSON compacto. Acima de 60 mil caracteres, a maior lista é cortada e a resposta informa o corte. Ajuste com `AUVP_MAX_RESPONSE_CHARS`.
 - Ao iniciar, o servidor não abre mais janela de login: só tenta renovar em segundo plano.
@@ -24,7 +24,8 @@ A nova `auvp_carteira_record_movement` pede `quantity` ou `reais` conforme o ati
 - **Finanças:** investimentos, empréstimos, patrimônio líquido, gastos por dia, compras por fatura, estado das conexões, parcelas, divisão de despesas, edição de várias transações e filtros por data, valor, categoria e tag.
 - **Finanças, lançamentos:** recorrências, transferências entre contas, pagamento de fatura de cartão manual e retrospectiva do ano.
 - **Analítica:** títulos de renda fixa com filtros, busca, triagem por indicador, comparação entre ativos, histórico e média do setor, composição de índices e ETFs e resumos de resultados.
-- **Carteira:** posição de cada classe contra a meta e nota calculada pelas respostas.
+- **Comunidade:** conteúdo não lido e tópicos seguidos.
+- **Carteira:** cadastro de vários ativos de uma vez, nota do gestor da AUVP, posição de cada classe contra a meta e nota calculada pelas respostas.
 - **Modo somente leitura** com `--read-only`, e indicação de risco em todas as tools.
 - **Chave de API oficial de Finanças** em `AUVP_FINANCAS_API_KEY`. Ainda não foi testada com uma chave real.
 
@@ -34,6 +35,7 @@ A nova `auvp_carteira_record_movement` pede `quantity` ou `reais` conforme o ati
 
 ### Correções
 
+- Ativos criados na Carteira ficavam sem cotação nem valor, por não serem ligados ao ativo da AUVP. Se você criou ativos assim, apague e crie de novo.
 - A renovação em segundo plano falhava para quem não tinha o Chromium do Playwright, e derrubava o login inteiro. Agora usa o Chrome instalado.
 - Um bloqueio temporário do site (403) agora é explicado, em vez de aparecer como falta de plano.
 - Cookies e tokens vencidos do navegador não são mais salvos como login válido.
@@ -124,6 +126,7 @@ Esta versão traz código de quem mantinha forks do projeto:
 | `auvp_analitica_list_views` | Removida: sem uso para o agente |
 | `auvp_carteira_list_assets` | `auvp_carteira_get_portfolio` |
 | `auvp_carteira_get_investment_goals` | `auvp_carteira_get_portfolio` |
+| `auvp_carteira_create_asset` | `auvp_carteira_create_assets`, com uma lista |
 | `auvp_carteira_get_config` | `auvp_carteira_get_portfolio`, em `dollarQuote` |
 | `auvp_carteira_list_questions` | `auvp_carteira_get_portfolio` com `includeQuestions` |
 | `auvp_carteira_get_classification` | `auvp_minha_get_overview`, em `investorProfile` |
