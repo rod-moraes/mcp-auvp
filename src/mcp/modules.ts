@@ -4,6 +4,7 @@ export const ALL_AUVP_MODULES = [
   "comunidade",
   "carteira",
   "dicionario",
+  "minha",
 ] as const;
 
 export type AuvpModule = (typeof ALL_AUVP_MODULES)[number];

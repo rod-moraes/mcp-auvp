@@ -32,7 +32,8 @@ describe("comunidadeTopic", () => {
     expect(result.posts[0]?.isOriginalPost).toBe(true);
     expect(result.posts[0]?.author).toContain("Gustavo");
     expect(result.posts[0]?.content).toContain("25 anos");
-    expect(result.replyCount).toBe(result.posts.length - 1);
+    expect(result.page).toBe(1);
+    expect(result.totalPages).toBeGreaterThanOrEqual(1);
   });
 
   it("extracts author group and Time AUVP flag", () => {

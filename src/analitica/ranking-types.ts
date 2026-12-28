@@ -17,13 +17,16 @@ export const analiticaRankingTypeValues = [
   "sem_prejuizo",
   "divida_liquida_ebitda",
   "earning_yield",
+  "liquidez",
+  "menor_p_vp",
+  "maior_p_vp",
 ] as const;
 
 export type AnaliticaRankingType =
   (typeof analiticaRankingTypeValues)[number];
 
 export function buildAnaliticaRankingPath(
-  segment: "acoes" | "stocks",
+  segment: "acoes" | "stocks" | "fiis",
   rankingType: string,
 ): string {
   return `/rankings/${segment}/${rankingType}`;

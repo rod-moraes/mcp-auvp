@@ -1,96 +1,52 @@
-import {
-  completeSsoLoginInputSchema,
-  createSsoLoginUrlInputSchema,
-  ensureAuthInputSchema,
-  emptyInputSchema,
-} from "../mcp/schemas/json.js";
-import {
-  completeSsoLoginSchema,
-  createSsoLoginUrlSchema,
-  emptyArgsSchema,
-  ensureAuthSchema,
-} from "../mcp/schemas/zod.js";
-import { persistBearerToken } from "./storage.js";
-import { ensureAuth } from "./ensure-auth.js";
-import {
-  completeSsoLogin as completeSsoLoginFlow,
-  createSsoLoginUrl,
-} from "./sso.js";
+import { z } from "zod";
+import { loadPersistedCarteiraToken } from "../carteira/auth.js";
 import { getMcpProjectInfo } from "../core/project.js";
-import {
-  defineTool,
-  jsonResult,
-  type ToolDefinition,
-} from "../mcp/tool-utils.js";
 import { ALL_AUVP_MODULES, type AuvpModule } from "../mcp/modules.js";
+import { defineTool, type ToolDefinition } from "../mcp/tool-utils.js";
+import { ensureAuth } from "./ensure-auth.js";
+import { decodeJwtPayload, loadPersistedBearerToken } from "./storage.js";
+
+const ensureAuthSchema = z
+  .object({
+    interactive: z
+      .boolean()
+      .default(true)
+      .describe("false: nunca abre janela, só tenta renovar em segundo plano"),
+    forceBrowser: z.boolean().default(false).describe("Renova mesmo com a sessão válida"),
+    fresh: z
+      .boolean()
+      .default(false)
+      .describe("Apaga o login salvo e começa do zero, para trocar de conta"),
+  })
+  .strict();
 
 export function createAuthToolDefinitions(
   enabledModules: readonly AuvpModule[] = ALL_AUVP_MODULES,
 ): ToolDefinition[] {
   return [
-  defineTool(
-    "auvp_create_sso_login_url",
-    "Create the AUVP SSO login URL via /auth/redirect-url so the API issues a valid OIDC state for this MCP session.",
-    createSsoLoginUrlInputSchema,
-    async (client, args) => {
-      const parsed = createSsoLoginUrlSchema.parse(args ?? {});
-      return jsonResult(await createSsoLoginUrl(client, parsed));
-    },
-  ),
-  defineTool(
-    "auvp_complete_sso_login",
-    "Complete AUVP SSO login with the callback URL or authorization code, capturing cookies or bearer token and persisting the bearer token to disk when available.",
-    completeSsoLoginInputSchema,
-    async (client, args) => {
-      const parsed = completeSsoLoginSchema.parse(args ?? {});
-      const result = await completeSsoLoginFlow(client, parsed);
-      const authStatus = client.getAuthStatus();
-      let tokenFile: string | undefined;
-
-      if (authStatus.hasBearerToken) {
-        const token = client.getBearerToken();
-        if (token) {
-          tokenFile = persistBearerToken(token);
-        }
-      }
-
-      return jsonResult({
-        ...result,
-        tokenPersisted: Boolean(tokenFile),
-        tokenFile,
-      });
-    },
-  ),
-  defineTool(
-    "auvp_ensure_auth",
-    "Ensure AUVP authentication is valid. Reuses the saved token when possible, tries a silent browser refresh with the persistent profile, and opens a visible browser only when login is still required.",
-    ensureAuthInputSchema,
-    async (client, args) => {
-      const parsed = ensureAuthSchema.parse(args ?? {});
-      return jsonResult(
-        await ensureAuth(client, {
-          fresh: parsed.fresh,
-          forceBrowser: parsed.forceBrowser,
-          interactive: parsed.interactive ?? true,
-          modules: enabledModules,
-        }),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_get_auth_status",
-    "Show AUVP auth status (bearer, cookies, session) without revealing secrets, plus MCP project metadata (GitHub repository and npx install spec).",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult({
+    defineTool(
+      "auvp_ensure_auth",
+      "Garante o login na AUVP: reaproveita a sessão salva, renova em segundo plano e só abre o navegador se for preciso.",
+      ensureAuthSchema,
+      async (client, args) => ensureAuth(client, { ...args, modules: enabledModules }),
+    ),
+    defineTool(
+      "auvp_get_auth_status",
+      "Mostra quais sessões estão salvas e quando vencem, sem revelar credenciais.",
+      z.object({}).strict(),
+      async (client) => ({
         ...client.getAuthStatus(),
+        expiresAt: {
+          financas: expiry(loadPersistedBearerToken()),
+          carteira: expiry(loadPersistedCarteiraToken()),
+        },
         project: getMcpProjectInfo(),
-      });
-    },
-  ),
+      }),
+    ),
   ];
 }
 
-export const authToolDefinitions: ToolDefinition[] =
-  createAuthToolDefinitions();
+function expiry(token: string | undefined): string | null {
+  const exp = token ? decodeJwtPayload(token)?.exp : undefined;
+  return typeof exp === "number" ? new Date(exp * 1_000).toISOString() : null;
+}

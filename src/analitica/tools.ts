@@ -1,683 +1,558 @@
-import type { QueryParams } from "../core/query.js";
-import {
-  analiticaAssetTooltipInputSchema,
-  analiticaCreditPortfolioInputSchema,
-  analiticaGetAlertsInputSchema,
-  analiticaGetAssetsConfigInputSchema,
-  analiticaGetBalanceInputSchema,
-  analiticaGetCodeInputSchema,
-  analiticaGetCodesDresInputSchema,
-  analiticaGetColumnTemplatesInputSchema,
-  analiticaGetCurrencyQuoteInputSchema,
-  analiticaGetDividendsInputSchema,
-  analiticaGetDocumentsInputSchema,
-  analiticaGetDresInputSchema,
-  analiticaGetFiiSummaryInputSchema,
-  analiticaGetQuotesInputSchema,
-  analiticaGetRankingInputSchema,
-  analiticaGetRentabilityConfigInputSchema,
-  analiticaGetRentabilityInputSchema,
-  analiticaGetReviewsInputSchema,
-  analiticaGetShareHoldersInputSchema,
-  analiticaHomeRankingInputSchema,
-  analiticaListNewsInputSchema,
-  analiticaListVideosInputSchema,
-  analiticaListViewsInputSchema,
-  analiticaMostViewedInputSchema,
-  analiticaOnboardInputSchema,
-  analiticaPageRouteInputSchema,
-  analiticaRankCodesByRatingInputSchema,
-  analiticaUserInputSchema,
-  emptyInputSchema,
-} from "../mcp/schemas/json.js";
-import {
-  analiticaAssetTooltipSchema,
-  analiticaCreditPortfolioSchema,
-  analiticaGetAlertsSchema,
-  analiticaGetAssetsConfigSchema,
-  analiticaGetBalanceSchema,
-  analiticaGetCodeSchema,
-  analiticaGetCodesDresSchema,
-  analiticaGetColumnTemplatesSchema,
-  analiticaGetCurrencyQuoteSchema,
-  analiticaGetDividendsSchema,
-  analiticaGetDocumentsSchema,
-  analiticaGetDresSchema,
-  analiticaGetFiiSummarySchema,
-  analiticaGetQuotesSchema,
-  analiticaGetRankingSchema,
-  analiticaGetRentabilityConfigSchema,
-  analiticaGetRentabilitySchema,
-  analiticaGetReviewsSchema,
-  analiticaGetShareHoldersSchema,
-  analiticaHomeRankingSchema,
-  analiticaListNewsSchema,
-  analiticaListVideosSchema,
-  analiticaListViewsSchema,
-  analiticaMostViewedSchema,
-  analiticaOnboardSchema,
-  analiticaPageRouteSchema,
-  analiticaRankCodesByRatingSchema,
-  analiticaUserSchema,
-  emptyArgsSchema,
-} from "../mcp/schemas/zod.js";
-import { listAnaliticaObservedRoutes } from "./catalog.js";
+import { AuvpConfigError } from "../core/errors.js";
+import type { AuvpFinancasClient } from "../core/http-client.js";
+import { repeated } from "../core/query.js";
+import { defineTool, type ToolDefinition } from "../mcp/tool-utils.js";
 import { fetchAnaliticaRanking } from "./ranking.js";
 import {
-  defineTool,
-  jsonResult,
-  type ToolDefinition,
-} from "../mcp/tool-utils.js";
+  projectAsset,
+  projectDividend,
+  projectDocument,
+  projectNews,
+  projectQuote,
+  projectRentability,
+  projectSearchItem,
+  projectShareHolders,
+  projectSummaries,
+  projectVideo,
+  row,
+  rows,
+  viabilitySeal,
+} from "./project.js";
+import {
+  assetsSchema,
+  balanceSchema,
+  codeSchema,
+  compareDresSchema,
+  compareIndicatorSchema,
+  creditPortfolioSchema,
+  currencySchema,
+  dividendsSchema,
+  documentsSchema,
+  dresSchema,
+  emptySchema,
+  etfSchema,
+  indexSchema,
+  indicatorAverageSchema,
+  indicatorHistorySchema,
+  listIndicatorsSchema,
+  mostViewedSchema,
+  newsSchema,
+  quotesSchema,
+  rankingSchema,
+  rentabilitySchema,
+  screenSchema,
+  sealRankingSchema,
+  searchSchema,
+  summarySchema,
+  toAggregate,
+  videosSchema,
+} from "./schemas.js";
 
-function definedAnaliticaQuery(
-  params: Record<string, QueryParams[string]>,
-): QueryParams {
-  return Object.fromEntries(
-    Object.entries(params).filter(
-      ([, value]) => value !== undefined && value !== null && value !== "",
-    ),
-  );
-}
+const DAY_MS = 24 * 60 * 60 * 1_000;
+/** `/api/assets-list/query` já levou 26 s em medição. */
+const SLOW_QUERY = { timeoutMs: 60_000 };
 
 export const analiticaToolDefinitions: ToolDefinition[] = [
   defineTool(
-    "auvp_analitica_list_observed_routes",
-    "Lista rotas API e páginas observadas em analitica.auvp.com.br (catálogo do HAR + probes).",
-    emptyInputSchema,
-    async (_client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(listAnaliticaObservedRoutes());
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_session",
-    "Get the current Analitica session id from /api/session.",
-    emptyInputSchema,
+    "auvp_analitica_search",
+    "Encontra ações, FIIs, ETFs, REITs e índices por nome ou código, com preço e Selo de Viabilidade.",
+    searchSchema,
     async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/session"));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_me",
-    "Get the current Analitica user profile from /api/auth/me.",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/auth/me"));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_is_premium",
-    "Get the Analitica premium flag from /api/auth/is-premium.",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/auth/is-premium"));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_feature_flags",
-    "Get Analitica feature flags for the current user.",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/feature-flags/user"));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_live_video_status",
-    "Get Analitica live-video status from /api/videos/in-live.",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/videos/in-live"));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_onboard_start",
-    "Get Analitica onboard start status from /api/onboard/start.",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/onboard/start"));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_onboard",
-    "Get Analitica onboard progress for a scope, such as rankings.",
-    analiticaOnboardInputSchema,
-    async (client, args) => {
-      const parsed = analiticaOnboardSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/onboard", { scope: parsed.scope }),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_list_subscriptions",
-    "List Analitica subscriptions for the current user.",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/subscriptions"));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_subscription_status",
-    "Get the current Analitica subscription status.",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/subscriptions/status"));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_list_notifications",
-    "List Analitica notifications for the current user.",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/notifications"));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_user",
-    "Get an Analitica user by id.",
-    analiticaUserInputSchema,
-    async (client, args) => {
-      const parsed = analiticaUserSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica(`/api/users/${parsed.userId}`));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_last_answer_feedback",
-    "Get the Analitica last-answer-feedback metadata for a user.",
-    analiticaUserInputSchema,
-    async (client, args) => {
-      const parsed = analiticaUserSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica(
-          `/api/users/${parsed.userId}/meta/last-answer-feedback`,
-        ),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_list_views",
-    "List recently viewed Analitica assets.",
-    analiticaListViewsInputSchema,
-    async (client, args) => {
-      const parsed = analiticaListViewsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/views", parsed));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_list_most_viewed",
-    "List most-viewed Analitica assets, optionally filtered by companyType.",
-    analiticaMostViewedInputSchema,
-    async (client, args) => {
-      const parsed = analiticaMostViewedSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/views/most-viewed", parsed),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_rank_codes_by_rating",
-    "List Analitica asset codes ranked by a rating color/type.",
-    analiticaRankCodesByRatingInputSchema,
-    async (client, args) => {
-      const parsed = analiticaRankCodesByRatingSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/codes/ranked-by-rating", {
-          rating_type: parsed.ratingType,
-          limit: parsed.limit,
-          page: parsed.page,
-          type: parsed.type,
+      const data = row(
+        await client.getAnalitica("/api/search/unified", {
+          q: args.query,
+          limit: args.limit,
+          types: args.types,
+          countries: args.countries,
         }),
       );
+      return { total: data.total, items: rows(data.items).map(projectSearchItem) };
     },
   ),
   defineTool(
-    "auvp_analitica_get_home_ranking",
-    "Get the short Analitica home ranking preview (about 3 items) through POST /api/bff?key=home-rankings. For full paginated rankings, use auvp_analitica_get_ranking.",
-    analiticaHomeRankingInputSchema,
+    "auvp_analitica_get_asset",
+    "Cartão rápido de um ativo: preço, P/L, P/VP, DY e Selo de Viabilidade.",
+    codeSchema,
     async (client, args) => {
-      const parsed = analiticaHomeRankingSchema.parse(args ?? {});
-      return jsonResult(
-        await client.postAnalitica(
-          "/api/bff",
+      const [asset, card] = await Promise.all([
+        client.getAnalitica("/api/codes", { code: args.code }),
+        client.postAnalitica("/api/bff", { code: args.code }, { key: "asset-image-tooltip" }),
+      ]);
+      const quote = row(card);
+      return {
+        ...row(asset),
+        price: quote.quote,
+        seal: viabilitySeal(quote.rating),
+        indicators: Object.fromEntries(rows(quote.kpis).map((kpi) => [kpi.label, kpi.value])),
+      };
+    },
+  ),
+  defineTool(
+    "auvp_analitica_get_assets",
+    "Indicadores atuais de vários ativos numa só chamada, com preço e selo.",
+    assetsSchema,
+    async (client, args) =>
+      rows(
+        await client.getAnalitica(
+          "/api/assets-list",
+          { codes: repeated(args.codes), kpis: repeated(args.indicators) },
+          SLOW_QUERY,
+        ),
+      ).map(projectAsset),
+  ),
+  defineTool(
+    "auvp_analitica_screen_assets",
+    "Lista ativos de um tipo e país, ordenados pelo indicador que você escolher.",
+    screenSchema,
+    async (client, args) => {
+      const kpis = [...new Set([...args.indicators, args.sortBy])];
+      const data = row(
+        await client.getAnalitica(
+          "/api/assets-list/query",
           {
-            companyType: parsed.companyType,
-            country: parsed.country,
-            rankingType: parsed.rankingType,
+            assetType: args.type,
+            country: args.country,
+            page: args.page,
+            limit: args.limit,
+            sortKey: args.sortBy,
+            order: args.order,
+            kpis: repeated(kpis),
           },
-          { key: "home-rankings" },
+          SLOW_QUERY,
         ),
       );
+      return {
+        pagination: data.pagination,
+        assets: rows(data.data).slice(0, args.limit).map(projectAsset),
+      };
     },
   ),
   defineTool(
     "auvp_analitica_get_ranking",
-    "Get a paginated Analitica ranking from GET /rankings/{segment}/{rankingType}?page&limit (Next.js RSC payload). Each row includes columns matching the site table: cotacao, viabilidade (optional), ranking metric (varies by rankingType), p_l, p_vp, valor_mercado, roe, roa, media_hist_setor and media_atual_setor. Example: segment=acoes, rankingType=dividend_yield, page=1, limit=50. Set includeViabilidade=true to fetch the viability seal (blue/green/yellow/red). Defaults to page=1 and limit=50.",
-    analiticaGetRankingInputSchema,
+    "Rankings prontos do site, como maiores DY, ROE ou empresas sem prejuízo. Para combinar indicadores, use screen_assets.",
+    rankingSchema,
+    async (client, args) => fetchAnaliticaRanking(client, args),
+  ),
+  defineTool(
+    "auvp_analitica_rank_by_seal",
+    "Ativos com uma cor do Selo de Viabilidade. Pode exigir assinatura.",
+    sealRankingSchema,
     async (client, args) => {
-      const parsed = analiticaGetRankingSchema.parse(args ?? {});
-
-      return jsonResult(
-        await fetchAnaliticaRanking(client, {
-          segment: parsed.segment,
-          rankingType: parsed.rankingType,
-          page: parsed.page,
-          limit: parsed.limit,
-          includeViabilidade: parsed.includeViabilidade,
-          includeIndicators: parsed.includeIndicators,
+      const data = row(
+        await client.getAnalitica("/api/codes/ranked-by-rating", {
+          rating_type: args.seal,
+          type: args.type,
+          page: args.page,
+          limit: args.limit,
         }),
       );
+      return {
+        total: data.total,
+        assets: rows(data.data).map((item) => ({
+          code: item.code,
+          name: row(item.company).trading_name ?? row(item.company).name,
+        })),
+      };
     },
   ),
   defineTool(
-    "auvp_analitica_get_code",
-    "Get Analitica asset metadata from GET /api/codes?code.",
-    analiticaGetCodeInputSchema,
+    "auvp_analitica_list_indicators",
+    "Chaves dos indicadores aceitos pelas outras tools, com nome e fórmula.",
+    listIndicatorsSchema,
     async (client, args) => {
-      const parsed = analiticaGetCodeSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/codes", { code: parsed.code }),
+      const types = await client.cached("analitica:indicators", DAY_MS, () =>
+        client.getAnalitica("/api/indicators/types"),
       );
+      const query = normalize(args.query);
+      const matches = rows(types).filter((item) =>
+        normalize(`${String(item.key)} ${String(item.name)}`).includes(query),
+      );
+      // A fórmula só vem numa busca específica; a lista inteira teria 50 KB.
+      return matches.map((item) => ({
+        key: item.key,
+        name: item.name,
+        ...(matches.length <= 10 ? { formula: item.formula, description: item.description } : {}),
+      }));
+    },
+  ),
+  defineTool(
+    "auvp_analitica_get_indicator_history",
+    "Histórico de um indicador de um ativo.",
+    indicatorHistorySchema,
+    async (client, args) =>
+      client.getAnalitica("/api/indicators", {
+        asset: args.code,
+        indicator: args.indicator,
+        aggregate: toAggregate(args.aggregate),
+        period: `${args.years}Y`,
+      }),
+  ),
+  defineTool(
+    "auvp_analitica_get_indicator_average",
+    "Valor atual de um indicador contra a média histórica do ativo e a do setor.",
+    indicatorAverageSchema,
+    async (client, args) => {
+      const data = row(
+        await client.getAnalitica(`/api/indicators/${encodeURIComponent(args.code)}/average`, {
+          indicator: args.indicator,
+        }),
+      );
+      const averages = (value: unknown) =>
+        Object.fromEntries(rows(value).map((item) => [item.period, item.value]));
+      return {
+        current: data.actualValue,
+        assetAverage: averages(data.indicatorAverage),
+        sectorAverage: averages(data.sectorAverage),
+      };
+    },
+  ),
+  defineTool(
+    "auvp_analitica_compare_indicator",
+    "Compara um indicador entre ativos, ano a ano.",
+    compareIndicatorSchema,
+    async (client, args) => {
+      const data = row(
+        await client.getAnalitica("/api/indicators/compare", {
+          codes: repeated(args.codes),
+          indicator: args.indicator,
+          from: args.fromYear,
+          to: args.toYear,
+        }),
+      );
+      return { indicator: row(data.indicator).name, series: data.series };
     },
   ),
   defineTool(
     "auvp_analitica_get_quotes",
-    "Get Analitica price quotes from GET /api/quotes/:ticker.",
-    analiticaGetQuotesInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetQuotesSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica(
-          `/api/quotes/${encodeURIComponent(parsed.ticker)}`,
-          definedAnaliticaQuery({ period: parsed.period }),
-        ),
-      );
-    },
+    "Fechamentos de um ativo no período.",
+    quotesSchema,
+    async (client, args) =>
+      rows(
+        await client.getAnalitica(`/api/quotes/${encodeURIComponent(args.code)}`, {
+          period: args.period,
+        }),
+      ).map(projectQuote),
   ),
   defineTool(
     "auvp_analitica_get_balance",
-    "Get Analitica balance sheet data from GET /api/balance.",
-    analiticaGetBalanceInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetBalanceSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica(
-          "/api/balance",
-          definedAnaliticaQuery({
-            codes: parsed.codes,
-            dres: parsed.dres,
-            formatted: parsed.formatted,
-            frequency: parsed.frequency,
-            indicators: parsed.indicators,
-            period: parsed.period,
-            from: parsed.from,
-            to: parsed.to,
-          }),
-        ),
-      );
-    },
+    "Indicadores anuais de vários ativos de uma vez, por ano.",
+    balanceSchema,
+    async (client, args) =>
+      client.getAnalitica("/api/balance", {
+        codes: args.codes,
+        indicators: args.indicators,
+        // Esta rota quer o número puro; "5Y" devolve HTTP 500.
+        period: args.years,
+      }),
   ),
   defineTool(
     "auvp_analitica_get_dres",
-    "Get Analitica income statement (DRE) data from GET /api/dres.",
-    analiticaGetDresInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetDresSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica(
-          "/api/dres",
-          definedAnaliticaQuery({
-            aggregate: parsed.aggregate,
-            asset: parsed.asset,
-            dre: parsed.dre,
-            is_fund: parsed.is_fund,
-            period: parsed.period,
-          }),
-        ),
-      );
-    },
+    "Série de uma linha da DRE (receita, lucro, EBITDA) de um ativo.",
+    dresSchema,
+    async (client, args) =>
+      client.getAnalitica("/api/dres", {
+        asset: args.code,
+        dre: args.metric,
+        period: `${args.years}Y`,
+        aggregate: toAggregate(args.aggregate),
+        is_fund: args.isFund,
+      }),
+  ),
+  defineTool(
+    "auvp_analitica_compare_dres",
+    "Compara uma linha da DRE entre ativos, ano a ano.",
+    compareDresSchema,
+    async (client, args) =>
+      client.getAnalitica("/api/codes/dres", {
+        codes: args.codes,
+        key: args.metric,
+        from: args.fromYear,
+        to: args.toYear,
+      }),
   ),
   defineTool(
     "auvp_analitica_get_dividends",
-    "Get Analitica dividend history from GET /api/dividends. Use code + period (e.g. \"5\" or \"10\" years) + aggregate=true. Returns empty data/dividends without a logged-in Analitica session cookie (check auvp_get_auth_status.hasAnaliticaCookie).",
-    analiticaGetDividendsInputSchema,
+    "Dividendos e DY por ano ou trimestre, mais o último provento.",
+    dividendsSchema,
     async (client, args) => {
-      const parsed = analiticaGetDividendsSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica(
-          "/api/dividends",
-          definedAnaliticaQuery({
-            aggregate: parsed.aggregate,
-            code: parsed.code,
-            period: parsed.period,
-          }),
-        ),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_share_holders",
-    "Get Analitica shareholder composition from GET /api/share-holders?ticker.",
-    analiticaGetShareHoldersInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetShareHoldersSchema.parse(args ?? {});
-      return jsonResult(
-        compactShareHolders(
-          await client.getAnalitica("/api/share-holders", {
-            ticker: parsed.ticker,
-          }),
-        ),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_reviews",
-    "Get Analitica asset reviews from GET /api/reviews?code.",
-    analiticaGetReviewsInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetReviewsSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/reviews", { code: parsed.code }),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_documents",
-    "Get Analitica asset documents from GET /api/documents.",
-    analiticaGetDocumentsInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetDocumentsSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica(
-          "/api/documents",
-          definedAnaliticaQuery({
-            code: parsed.code,
-            from: parsed.from,
-            page: parsed.page,
-            to: parsed.to,
-            type: parsed.type,
-          }),
-        ),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_alerts",
-    "Get Analitica asset alerts from GET /api/alerts?asset.",
-    analiticaGetAlertsInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetAlertsSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/alerts", { asset: parsed.asset }),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_list_favorites",
-    "List Analitica favorites from GET /api/favorites/list.",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/favorites/list"));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_assets_config",
-    "Get Analitica asset configuration from GET /api/assets-config.",
-    analiticaGetAssetsConfigInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetAssetsConfigSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica(
-          "/api/assets-config",
-          definedAnaliticaQuery({
-            companyType: parsed.companyType,
-            countryType: parsed.countryType,
-          }),
-        ),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_asset_tooltip",
-    "Get Analitica asset tooltip (quote, P/L, P/VP, DY) through POST /api/bff?key=asset-image-tooltip. The rating field is the Selo de Viabilidade color; seloViabilidade translates it (yellow = REQUER ATENÇÃO, blue = AZULIM).",
-    analiticaAssetTooltipInputSchema,
-    async (client, args) => {
-      const parsed = analiticaAssetTooltipSchema.parse(args ?? {});
-      return jsonResult(
-        withViabilitySeal(
-          await client.postAnalitica(
-            "/api/bff",
-            { code: parsed.code },
-            { key: "asset-image-tooltip" },
-          ),
-        ),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_credits",
-    "Get Analitica view credits (assets and tools quotas) from GET /api/credits.",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/credits"));
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_currency_quote",
-    "Get Analitica currency quote from GET /api/currency-quote?currency.",
-    analiticaGetCurrencyQuoteInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetCurrencyQuoteSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/currency-quote", {
-          currency: parsed.currency,
+      const data = row(
+        await client.getAnalitica("/api/dividends", {
+          code: args.code,
+          period: `${args.years}Y`,
+          aggregate: toAggregate(args.aggregate),
         }),
       );
+      return {
+        history: data.data,
+        lastDividend: data.lastDividend ? projectDividend(data.lastDividend) : null,
+        ...(args.includePayments
+          ? { payments: rows(data.dividends).map(projectDividend) }
+          : {}),
+      };
     },
+  ),
+  defineTool(
+    "auvp_analitica_simulate_rentability",
+    "Simula o retorno de um ativo contra CDI, IPCA, IBOV e IFIX, com ou sem aportes mensais.",
+    rentabilitySchema,
+    async (client, args) =>
+      projectRentability(
+        await client.getAnalitica(
+          `/api/rentability/${encodeURIComponent(args.code)}`,
+          {
+            period: args.years === 1 ? "1y" : String(args.years),
+            monthly_investment: args.monthlyInvestment,
+            reinvest_dividends: args.reinvestDividends,
+          },
+          SLOW_QUERY,
+        ),
+      ),
+  ),
+  defineTool(
+    "auvp_analitica_get_results_summary",
+    "Resumo escrito dos resultados e relatórios de uma ação ou FII, do mais recente ao mais antigo.",
+    summarySchema,
+    async (client, args) => {
+      const asset = row(await client.getAnalitica("/api/codes", { code: args.code }));
+      const route = asset.isFund ? "fii-summary" : "summaries";
+      return projectSummaries(
+        await client.getAnalitica(`/api/${route}/${encodeURIComponent(args.code)}`),
+        args.position,
+      );
+    },
+  ),
+  defineTool(
+    "auvp_analitica_list_documents",
+    "Documentos oficiais entregues por uma empresa ou fundo, com link.",
+    documentsSchema,
+    async (client, args) => {
+      const range = lastYear(args.from, args.to);
+      const data = row(
+        await client.getAnalitica("/api/documents", {
+          code: args.code,
+          page: args.page,
+          ...range,
+        }),
+      );
+      return { total: data.total, documents: rows(data.data).map(projectDocument) };
+    },
+  ),
+  defineTool(
+    "auvp_analitica_list_share_holders",
+    "Acionistas de uma empresa, do maior para o menor.",
+    codeSchema,
+    async (client, args) =>
+      projectShareHolders(
+        await client.getAnalitica("/api/share-holders", { ticker: args.code }),
+      ),
   ),
   defineTool(
     "auvp_analitica_get_credit_portfolio",
-    "Get credit-portfolio composition from GET /api/credit-portfolio by company id and report dimension.",
-    analiticaCreditPortfolioInputSchema,
-    async (client, args) => {
-      const parsed = analiticaCreditPortfolioSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/credit-portfolio", {
-          companyId: parsed.companyId,
-          report: parsed.report,
-          period: parsed.period,
-          aggregate: parsed.aggregate,
-        }),
-      );
+    "Carteira de crédito de um banco por indexador, região ou pessoa física e jurídica.",
+    creditPortfolioSchema,
+    async (client, args) =>
+      client.getAnalitica("/api/credit-portfolio", {
+        companyId: await resolveCompanyId(client, args.code),
+        report: args.report,
+        period: `${args.years}Y`,
+        aggregate: toAggregate(args.aggregate),
+      }),
+  ),
+  defineTool(
+    "auvp_analitica_get_market_overview",
+    "Índices com a última cotação, taxas (CDI, Selic, IPCA, IGP-M) e dólar.",
+    emptySchema,
+    async (client) => {
+      const [indices, rates, dollar] = await Promise.all([
+        client.getAnalitica("/api/index/list-with-last-quote"),
+        client.getAnalitica("/api/rate/list-with-last-value"),
+        client.getAnalitica("/api/currency-quote", { currency: "USD" }),
+      ]);
+      return {
+        rates,
+        dollar: row(dollar).quote,
+        indices: rows(indices).map((item) => ({
+          code: item.code,
+          name: item.name,
+          country: item.country_id,
+          quote: item.last_quote,
+          variation: item.variation,
+        })),
+      };
     },
   ),
   defineTool(
-    "auvp_analitica_list_indices_quotes",
-    "List Analitica indices with last quote from GET /api/index/list-with-last-quote.",
-    emptyInputSchema,
+    "auvp_analitica_get_index",
+    "Composição, setores ou rentabilidade de um índice contra CDI e IBOV.",
+    indexSchema,
     async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/index/list-with-last-quote"),
-      );
+      const base = `/api/index/${encodeURIComponent(args.index)}`;
+      if (args.view === "rentability") {
+        return client.getAnalitica(`${base}/compare-rentabilities`, lastYear(args.from, args.to));
+      }
+      if (args.view === "sectors") {
+        return rows(await client.getAnalitica(`${base}/sectors`)).map((item) => item.name);
+      }
+      return rows(await client.getAnalitica(`${base}/companies`)).map((item) => ({
+        code: row(item.company_code).code,
+        name: row(row(item.company_code).company).name,
+        weight: item.part,
+      }));
     },
   ),
   defineTool(
-    "auvp_analitica_list_rates",
-    "List Analitica benchmark rates (CDI, Selic, IPCA, IGP-M) from GET /api/rate/list-with-last-value.",
-    emptyInputSchema,
+    "auvp_analitica_list_etfs_holding",
+    "ETFs que têm um ativo na carteira e com que peso. Exige assinatura.",
+    codeSchema,
+    async (client, args) => client.getAnalitica("/api/etfs/by-asset", { code: args.code }),
+  ),
+  defineTool(
+    "auvp_analitica_get_etf_portfolio",
+    "Carteira de um ETF por ativo, setor ou país.",
+    etfSchema,
     async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/rate/list-with-last-value"),
-      );
+      const suffix = args.view === "holdings" ? "" : `/${args.view}`;
+      return client.getAnalitica(`/api/etfs/portfolio${suffix}`, {
+        issuer_id: await resolveEtfIssuerId(client, args.code),
+        ...(args.view === "holdings" ? { page: args.page, limit: args.limit } : {}),
+      });
     },
   ),
   defineTool(
     "auvp_analitica_list_news",
-    "List Analitica news for an asset from GET /api/news?asset&page.",
-    analiticaListNewsInputSchema,
+    "Notícias da Analítica, por ativo ou texto.",
+    newsSchema,
     async (client, args) => {
-      const parsed = analiticaListNewsSchema.parse(args ?? {});
-      return jsonResult(
+      const data = row(
         await client.getAnalitica("/api/news", {
-          asset: parsed.asset,
-          page: parsed.page,
+          asset: args.code,
+          search: args.search,
+          page: args.page,
         }),
       );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_list_news_categories",
-    "List Analitica news categories from GET /api/news/categories.",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/news/categories"));
+      return { total: data.total, news: rows(data.data).map(projectNews) };
     },
   ),
   defineTool(
     "auvp_analitica_list_videos",
-    "List Analitica videos/analyses for an asset from GET /api/videos?asset&page.",
-    analiticaListVideosInputSchema,
+    "Vídeos e análises da AUVP, em geral ou sobre um ativo.",
+    videosSchema,
     async (client, args) => {
-      const parsed = analiticaListVideosSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/videos", {
-          asset: parsed.asset,
-          page: parsed.page,
-        }),
+      const data = row(
+        await client.getAnalitica("/api/videos", { asset: args.code, page: args.page }),
       );
+      return { totalPages: data.totalPages, videos: rows(data.videos).map(projectVideo) };
     },
   ),
   defineTool(
-    "auvp_analitica_get_pay_wall",
-    "Get Analitica paywall pages and limits from GET /api/pay-wall.",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await client.getAnalitica("/api/pay-wall"));
+    "auvp_analitica_list_most_viewed",
+    "Ativos mais vistos na Analítica.",
+    mostViewedSchema,
+    async (client, args) =>
+      rows(await client.getAnalitica("/api/views/most-viewed", args)).map((item) => ({
+        code: item.symbol,
+        name: item.name,
+        price: item.price,
+        change: item.change,
+        seal: viabilitySeal(item.rating),
+      })),
+  ),
+  defineTool(
+    "auvp_analitica_get_currency_quote",
+    "Cotação de uma moeda em reais. Hoje a API só tem o dólar.",
+    currencySchema,
+    async (client, args) => client.getAnalitica("/api/currency-quote", args),
+  ),
+  defineTool(
+    "auvp_analitica_get_me",
+    "Conta na Analítica: usuário, assinatura e créditos de uso.",
+    emptySchema,
+    async (client) => {
+      const [me, premium, credits, subscriptions] = await Promise.all([
+        client.getAnalitica("/api/auth/me"),
+        client.getAnalitica("/api/auth/is-premium"),
+        client.getAnalitica("/api/credits"),
+        client.getAnalitica("/api/subscriptions"),
+      ]);
+      const user = row(row(me).me);
+      return {
+        name: user.name,
+        capabilities: user.capabilities,
+        ...row(premium),
+        credits,
+        subscriptions: row(subscriptions).subscriptions,
+      };
     },
   ),
   defineTool(
-    "auvp_analitica_get_rentability",
-    "Get Analitica rentability simulator data from GET /api/rentability/:ticker?period.",
-    analiticaGetRentabilityInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetRentabilitySchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica(
-          `/api/rentability/${encodeURIComponent(parsed.ticker)}`,
-          { period: parsed.period },
-        ),
-      );
-    },
+    "auvp_analitica_list_favorites",
+    "Ativos favoritos do usuário na Analítica.",
+    emptySchema,
+    async (client) => rows(await client.getAnalitica("/api/favorites")).map(projectAsset),
   ),
   defineTool(
-    "auvp_analitica_get_rentability_config",
-    "Get Analitica rentability simulator config from GET /api/rentability/config/:ticker.",
-    analiticaGetRentabilityConfigInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetRentabilityConfigSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica(
-          `/api/rentability/config/${encodeURIComponent(parsed.ticker)}`,
-        ),
-      );
-    },
+    "auvp_analitica_list_alerts",
+    "Alertas de preço que o usuário criou para um ativo.",
+    codeSchema,
+    async (client, args) => client.getAnalitica("/api/alerts", { asset: args.code }),
   ),
   defineTool(
-    "auvp_analitica_get_fii_summary",
-    "Get Analitica FII summary metrics from GET /api/fii-summary/:ticker.",
-    analiticaGetFiiSummaryInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetFiiSummarySchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica(
-          `/api/fii-summary/${encodeURIComponent(parsed.ticker)}`,
-        ),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_codes_dres",
-    "Get comparative DRE series from GET /api/codes/dres?from&to&key (comparador).",
-    analiticaGetCodesDresInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetCodesDresSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/codes/dres", {
-          from: parsed.from,
-          to: parsed.to,
-          key: parsed.key,
-        }),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_column_templates",
-    "Get Analitica column templates from GET /api/column-templates?type.",
-    analiticaGetColumnTemplatesInputSchema,
-    async (client, args) => {
-      const parsed = analiticaGetColumnTemplatesSchema.parse(args ?? {});
-      return jsonResult(
-        await client.getAnalitica("/api/column-templates", {
-          type: parsed.type,
-        }),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_analitica_get_page_route",
-    "Fetch an Analitica page route observed in the HAR as raw HTML/RSC text.",
-    analiticaPageRouteInputSchema,
-    async (client, args) => {
-      const parsed = analiticaPageRouteSchema.parse(args ?? {});
-      return jsonResult({
-        path: parsed.path,
-        text: await client.getAnaliticaText(parsed.path, { _rsc: parsed.rsc }),
-      });
+    "auvp_analitica_list_notifications",
+    "Notificações do usuário na Analítica.",
+    emptySchema,
+    async (client) => {
+      const data = row(await client.getAnalitica("/api/notifications"));
+      return {
+        unread: data.notRead,
+        notifications: rows(data.notifications).map((item) => ({
+          title: item.title,
+          content: plainText(item.content),
+          read: item.read,
+          createdAt: item.createdAt,
+        })),
+      };
     },
   ),
 ];
 
-/** Remove entradas nulas e ordena por participação total (maior primeiro). */
-function compactShareHolders(payload: unknown): unknown {
-  if (!Array.isArray(payload)) return payload;
-  const total = (h: { positions?: { type?: string; participation?: number }[] }) =>
-    h.positions?.find((p) => p.type === "TOTAL")?.participation ?? 0;
-  return payload
-    .filter((h): h is { name?: string; positions?: { type?: string; participation?: number }[] } =>
-      h != null && typeof h === "object")
-    .sort((a, b) => total(b) - total(a));
+/** A API pede o id interno da empresa, que vem nos documentos dela. */
+async function resolveCompanyId(client: AuvpFinancasClient, code: string): Promise<number> {
+  return client.cached(`analitica:company:${code}`, DAY_MS, async () => {
+    const data = row(
+      await client.getAnalitica("/api/documents", { code, page: 1, ...lastYear() }),
+    );
+    const id = rows(data.data)[0]?.company_id;
+    if (typeof id !== "number") {
+      throw new AuvpConfigError(`Não encontrei a empresa de ${code} na Analítica.`);
+    }
+    return id;
+  });
 }
 
-/**
- * Cor do campo rating -> nome do Selo de Viabilidade.
- * Conferido na página da Analítica em 29/10/2026: yellow (KLBN11) = REQUER ATENÇÃO;
- * blue (WEGE3, "todos os critérios são viáveis") = AZULIM. As demais cores ainda não foram vistas.
- */
-const VIABILITY_SEALS: Record<string, string> = {
-  yellow: "REQUER ATENÇÃO",
-  blue: "AZULIM",
-};
+/** O emissor do ETF só aparece na página dele, não na API de ativos. */
+async function resolveEtfIssuerId(client: AuvpFinancasClient, code: string): Promise<number> {
+  return client.cached(`analitica:etf:${code}`, DAY_MS, async () => {
+    const html = await client.getAnaliticaText(`/etfs/${encodeURIComponent(code)}`);
+    const id = html.match(/issuer_id\\*"?:\s*(\d+)/)?.[1];
+    if (!id) {
+      throw new AuvpConfigError(`${code} não é um ETF conhecido pela Analítica.`);
+    }
+    return Number(id);
+  });
+}
 
-function withViabilitySeal(payload: unknown): unknown {
-  if (payload == null || typeof payload !== "object" || Array.isArray(payload)) return payload;
-  const rating = (payload as { rating?: unknown }).rating;
-  if (typeof rating !== "string") return payload;
-  return {
-    ...payload,
-    seloViabilidade: VIABILITY_SEALS[rating] ?? `desconhecido (${rating}): conferir na página`,
-  };
+function lastYear(from?: string, to?: string): { from: string; to: string } {
+  const end = to ?? new Date().toISOString().slice(0, 10);
+  const start = new Date(`${end}T00:00:00Z`);
+  start.setUTCFullYear(start.getUTCFullYear() - 1);
+  return { from: from ?? start.toISOString().slice(0, 10), to: end };
+}
+
+function plainText(value: unknown): string {
+  const text = String(value ?? "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  return text.length > 500 ? `${text.slice(0, 500)}…` : text;
+}
+
+function normalize(value: string): string {
+  return value.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 }

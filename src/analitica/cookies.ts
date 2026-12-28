@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync, chmodSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
-import type { Cookie } from "playwright";
+import type { Cookie } from "playwright-core";
 import { AuvpConfigError } from "../core/errors.js";
 
 const DEFAULT_DIR = join(homedir(), ".auvp-financas");

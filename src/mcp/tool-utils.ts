@@ -1,10 +1,16 @@
-import type { CallToolResult, Tool } from "@modelcontextprotocol/sdk/types.js";
+import type { CallToolResult, Tool } from "@modelcontextprotocol/server";
 import { z } from "zod";
 import type { AuvpFinancasClient } from "../core/http-client.js";
 import { AuvpApiError, AuvpConfigError } from "../core/errors.js";
-import { getFinancasRouteHint } from "../financas/catalog.js";
+import { serializePayload } from "./payload.js";
 
 export type ToolResult = CallToolResult;
+
+/**
+ * Risco da tool, anunciado ao cliente em `annotations` e usado pelo modo
+ * somente leitura: `write` cria dados; `destructive` altera ou apaga.
+ */
+export type ToolRisk = "read" | "write" | "destructive";
 
 export type ToolHandler = (
   client: AuvpFinancasClient,
@@ -12,22 +18,75 @@ export type ToolHandler = (
 ) => Promise<ToolResult>;
 
 export interface ToolDefinition extends Tool {
+  risk: ToolRisk;
   handler: ToolHandler;
 }
 
-export function defineTool(
+/**
+ * O schema zod é a única fonte: valida os argumentos e gera o JSON Schema
+ * publicado em `tools/list`. O valor devolvido pelo handler vira JSON compacto.
+ */
+export function defineTool<Schema extends z.ZodType>(
   name: string,
   description: string,
-  inputSchema: Tool["inputSchema"],
-  handler: ToolHandler,
+  schema: Schema,
+  handler: (client: AuvpFinancasClient, args: z.output<Schema>) => Promise<unknown>,
+  risk: ToolRisk = "read",
 ): ToolDefinition {
-  return { name, description, inputSchema, handler };
+  return {
+    name,
+    description,
+    inputSchema: toInputSchema(schema),
+    risk,
+    handler: async (client, args) =>
+      jsonResult(await handler(client, schema.parse(args ?? {}))),
+  };
+}
+
+function toInputSchema(schema: z.ZodType): Tool["inputSchema"] {
+  const { $schema: _schema, ...jsonSchema } = z.toJSONSchema(schema, {
+    io: "input",
+  });
+  return pruneSchema(jsonSchema) as Tool["inputSchema"];
+}
+
+/**
+ * Enxuga o que o zod gera: limites implícitos, o tipo repetido em enums e a
+ * alternativa em texto dos ids, que o servidor aceita mas não precisa anunciar.
+ */
+function pruneSchema(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(pruneSchema);
+  if (!value || typeof value !== "object") return value;
+  const schema = value as Record<string, unknown>;
+
+  if (Array.isArray(schema.anyOf)) {
+    const options = schema.anyOf as Array<Record<string, unknown>>;
+    const integer = options.find((option) => option.type === "integer");
+    const digits = options.find((option) => option.pattern === "^\\d+$");
+    if (integer && digits && options.length === 2) {
+      const { anyOf: _anyOf, ...rest } = schema;
+      return { type: "integer", ...rest };
+    }
+  }
+
+  return Object.fromEntries(
+    Object.entries(schema)
+      .filter(
+        ([key, entry]) =>
+          !(
+            (key === "maximum" && entry === Number.MAX_SAFE_INTEGER) ||
+            (key === "minimum" && entry === Number.MIN_SAFE_INTEGER) ||
+            (key === "minLength" && entry === 1) ||
+            // O servidor recusa campos extras de qualquer forma.
+            (key === "additionalProperties" && entry === false)
+          ),
+      )
+      .map(([key, entry]) => [key, pruneSchema(entry)]),
+  );
 }
 
 export function jsonResult(value: unknown): ToolResult {
-  return {
-    content: [{ type: "text", text: JSON.stringify(value, null, 2) }],
-  };
+  return { content: [{ type: "text", text: serializePayload(value) }] };
 }
 
 export function errorResult(message: string): ToolResult {
@@ -39,7 +98,7 @@ export function errorResult(message: string): ToolResult {
 
 export function formatToolError(error: unknown, toolName?: string): string {
   if (error instanceof z.ZodError) {
-    return `Invalid arguments: ${error.issues
+    return `Argumentos inválidos: ${error.issues
       .map((issue) => `${issue.path.join(".") || "<root>"}: ${issue.message}`)
       .join("; ")}`;
   }
@@ -63,7 +122,7 @@ export function formatToolError(error: unknown, toolName?: string): string {
     return error.message;
   }
 
-  return "Unknown error while handling AUVP tool.";
+  return "Erro desconhecido ao executar a tool da AUVP.";
 }
 
 function formatAuvpApiError(error: AuvpApiError): string {
@@ -74,11 +133,8 @@ function formatAuvpApiError(error: AuvpApiError): string {
     parts.push(validationHint);
   }
 
-  if (error.url && error.status != null) {
-    const routeHint = getFinancasRouteHint(error.url, error.status);
-    if (routeHint) {
-      parts.push(routeHint);
-    }
+  if (error.status === 403) {
+    parts.push("O plano ou a permissão atual não alcança esta consulta.");
   }
 
   return parts.join(" ");

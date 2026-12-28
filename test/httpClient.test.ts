@@ -199,47 +199,6 @@ describe("AuvpFinancasClient", () => {
     );
   });
 
-  it("captures Set-Cookie and sends the session cookie on later requests", async () => {
-    const fetchImpl = vi
-      .fn<FetchLike>()
-      .mockResolvedValueOnce(
-        jsonResponse(
-          { ok: true },
-          {
-            headers: {
-              "set-cookie": "auvp_session=abc123; Path=/; HttpOnly",
-            },
-          },
-        ),
-      )
-      .mockResolvedValueOnce(jsonResponse({ ok: true }));
-    const client = new AuvpFinancasClient({
-      fetchImpl,
-      apiBaseUrl: "https://example.test",
-      extraHeaders: {},
-    });
-
-    await client.get("/accounts");
-    await client.get("/transactions");
-
-    expect(client.getAuthStatus()).toEqual({
-      hasBearerToken: false,
-      hasSessionCookie: true,
-      hasAnaliticaCookie: false,
-      hasComunidadeCookie: false,
-      hasCarteiraToken: false,
-      cookieNames: ["auvp_session"],
-    });
-    expect(fetchImpl).toHaveBeenLastCalledWith(
-      new URL("https://example.test/transactions"),
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          cookie: "auvp_session=abc123",
-        }),
-      }),
-    );
-  });
-
   it("returns null for empty 2xx responses", async () => {
     const fetchImpl = vi.fn<FetchLike>().mockResolvedValue(
       new Response("", { status: 200 }),

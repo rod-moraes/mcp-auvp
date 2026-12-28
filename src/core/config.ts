@@ -10,10 +10,8 @@ export const DEFAULT_CARTEIRA_BASE_URL =
   "https://ferramentas-backend.auvp.com.br";
 export const DEFAULT_CARTEIRA_ORIGIN = "https://ferramentas.auvp.com.br";
 export const DEFAULT_DICIONARIO_BASE_URL = "https://worker.auvp.com.br";
-export const DEFAULT_SSO_BASE_URL = "https://sso.auvp.com.br";
-export const DEFAULT_SSO_REALM = "AUVP";
-export const DEFAULT_SSO_CLIENT_ID = "financas";
-export const DEFAULT_SSO_SCOPE = "email profile openid";
+export const DEFAULT_MINHA_BASE_URL = "https://hub-api.auvp.com.br";
+export const DEFAULT_MINHA_ORIGIN = "https://minha.auvp.com.br";
 export const DEFAULT_TIMEOUT_MS = 30_000;
 
 export type StringHeaders = Record<string, string>;
@@ -28,13 +26,12 @@ export interface AuvpConfig {
   carteiraBaseUrl: string;
   carteiraOrigin: string;
   dicionarioBaseUrl: string;
+  minhaBaseUrl: string;
+  minhaOrigin: string;
+  /** Chave oficial criada em financas.auvp.com.br/settings/api-keys. */
+  financasApiKey?: string;
   timeoutMs: number;
   extraHeaders: StringHeaders;
-  ssoBaseUrl: string;
-  ssoRealm: string;
-  ssoClientId: string;
-  ssoRedirectUri: string;
-  ssoScope: string;
 }
 
 export function parseExtraHeaders(value: string | undefined): StringHeaders {
@@ -106,15 +103,10 @@ export function loadConfigFromEnv(
     carteiraOrigin: env.AUVP_CARTEIRA_ORIGIN ?? DEFAULT_CARTEIRA_ORIGIN,
     dicionarioBaseUrl:
       env.AUVP_DICIONARIO_BASE_URL ?? DEFAULT_DICIONARIO_BASE_URL,
+    minhaBaseUrl: env.AUVP_MINHA_BASE_URL ?? DEFAULT_MINHA_BASE_URL,
+    minhaOrigin: env.AUVP_MINHA_ORIGIN ?? DEFAULT_MINHA_ORIGIN,
+    financasApiKey: env.AUVP_FINANCAS_API_KEY?.trim() || undefined,
     timeoutMs,
     extraHeaders: parseExtraHeaders(env.AUVP_FINANCAS_EXTRA_HEADERS),
-    ssoBaseUrl: env.AUVP_FINANCAS_SSO_BASE_URL ?? DEFAULT_SSO_BASE_URL,
-    ssoRealm: env.AUVP_FINANCAS_SSO_REALM ?? DEFAULT_SSO_REALM,
-    ssoClientId:
-      env.AUVP_FINANCAS_SSO_CLIENT_ID ?? DEFAULT_SSO_CLIENT_ID,
-    ssoRedirectUri:
-      env.AUVP_FINANCAS_SSO_REDIRECT_URI ??
-      `${env.AUVP_FINANCAS_API_BASE_URL ?? DEFAULT_API_BASE_URL}/auth/auvp/callback`,
-    ssoScope: env.AUVP_FINANCAS_SSO_SCOPE ?? DEFAULT_SSO_SCOPE,
   };
 }

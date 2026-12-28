@@ -1,5 +1,7 @@
 import type { AuvpFinancasClient } from "../core/http-client.js";
 
+/** Dado de referência: muda raramente e era baixado inteiro a cada chamada. */
+const MAP_TTL_MS = 24 * 60 * 60 * 1_000;
 const MAP_DATA_PATH = "/dados/paises_dados_completos_final.csv";
 
 export interface CountryRating {
@@ -26,7 +28,9 @@ export async function searchCountryRatings(
   query = "",
   limit = 50,
 ): Promise<{ countries: CountryRating[]; total: number }> {
-  const csv = await client.getCarteiraPageText(MAP_DATA_PATH);
+  const csv = await client.cached("carteira:map", MAP_TTL_MS, () =>
+    client.getCarteiraPageText(MAP_DATA_PATH),
+  );
   const rows = parseCsv(csv);
   const headers = rows.shift() ?? [];
   const indexes = Object.fromEntries(headers.map((header, index) => [header, index]));

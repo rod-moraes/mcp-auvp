@@ -48,14 +48,15 @@ export interface ComunidadeSearchResult {
   contentType: ComunidadeContentType;
   forums?: Array<{ id: number; name: string }>;
   results: ComunidadeSearchItem[];
-  csrfKey?: string;
 }
 
 interface ComunidadeSearchApiResponse {
-  filters?: string;
   content?: string;
   title?: string;
 }
+
+/** O site devolve o post quase inteiro; o texto completo sai em get_topic. */
+const EXCERPT_CHARS = 280;
 
 export async function searchComunidade(
   client: AuvpFinancasClient,
@@ -97,7 +98,6 @@ export async function searchComunidade(
 
   const contentHtml = response.content ?? "";
   const total = extractResultCount(contentHtml);
-  const csrfKey = extractCsrfKey(response.filters ?? "");
   const results = parseComunidadeSearchHtml(contentHtml);
 
   return {
@@ -114,20 +114,12 @@ export async function searchComunidade(
       name: getComunidadeForumById(id)?.name ?? String(id),
     })),
     results,
-    csrfKey,
   };
 }
 
-export function extractCsrfKey(filtersHtml: string): string | undefined {
-  const match = filtersHtml.match(
-    /name=["']csrfKey["']\s+value=["']([^"']+)["']/i,
-  );
-  return match?.[1];
-}
-
 export function extractResultCount(contentHtml: string): number {
-  const match = contentHtml.match(/Encontrou\s+(\d+)\s+resultados/i);
-  return match ? Number(match[1]) : 0;
+  const match = contentHtml.match(/Encontrou\s+([\d.]+)\s+resultados?/i);
+  return match ? Number(match[1].replace(/\./g, "")) : 0;
 }
 
 export function parseComunidadeSearchHtml(contentHtml: string): ComunidadeSearchItem[] {
@@ -189,7 +181,7 @@ function parseSearchItemBlock(
   const dateMatch = block.match(
     /<time[^>]*datetime=['"]([^'"]+)['"][^>]*>([^<]*)<\/time>/i,
   );
-  const repliesMatch = stripHtml(block).match(/(\d+)\s+respostas/i);
+  const repliesMatch = stripHtml(block).match(/(\d+)\s+respostas?\b/i);
   const timestampMatch = fullBlock.match(/data-timestamp=['"](\d+)['"]/i);
   const contentTypeMatch = block.match(
     /data-ipsTooltip[^>]*title=['"]([^'"]+)['"]/i,
@@ -237,7 +229,8 @@ function extractExcerpt(block: string): string | undefined {
     return undefined;
   }
 
-  return decodeHtmlEntities(stripHtml(match[1])).replace(/\s+/g, " ").trim();
+  const text = decodeHtmlEntities(stripHtml(match[1])).replace(/\s+/g, " ").trim();
+  return text.length > EXCERPT_CHARS ? `${text.slice(0, EXCERPT_CHARS)}…` : text;
 }
 
 function stripHtml(value: string): string {

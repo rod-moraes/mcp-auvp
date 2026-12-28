@@ -95,42 +95,13 @@ export function parseAnaliticaRankingFromRsc(text: string): AnaliticaRankingPayl
   return parsed;
 }
 
-async function fetchViabilidadeByCode(
-  client: AuvpFinancasClient,
-  codes: readonly string[],
-): Promise<Map<string, string>> {
-  const viabilityByCode = new Map<string, string>();
-
-  await Promise.all(
-    codes.map(async (code) => {
-      try {
-        const tooltip = (await client.postAnalitica(
-          "/api/bff",
-          { code },
-          { key: "asset-image-tooltip" },
-        )) as { rating?: string };
-
-        if (typeof tooltip.rating === "string") {
-          viabilityByCode.set(code, tooltip.rating);
-        }
-      } catch {
-        // Keep ranking rows even when a tooltip lookup fails.
-      }
-    }),
-  );
-
-  return viabilityByCode;
-}
-
 export async function fetchAnaliticaRanking(
   client: AuvpFinancasClient,
   options: {
-    segment: "acoes" | "stocks";
+    segment: "acoes" | "stocks" | "fiis";
     rankingType: string;
     page: number;
     limit: number;
-    includeViabilidade?: boolean;
-    includeIndicators?: boolean;
   },
 ): Promise<AnaliticaRankingTableResponse> {
   const path = buildAnaliticaRankingPath(
@@ -148,15 +119,5 @@ export async function fetchAnaliticaRanking(
   );
 
   const payload = parseAnaliticaRankingFromRsc(text);
-  const viabilityByCode = options.includeViabilidade
-    ? await fetchViabilidadeByCode(
-        client,
-        payload.data.map((item) => item.code),
-      )
-    : undefined;
-
-  return formatAnaliticaRankingResponse(payload, {
-    includeIndicators: options.includeIndicators,
-    viabilityByCode,
-  });
+  return formatAnaliticaRankingResponse(payload);
 }

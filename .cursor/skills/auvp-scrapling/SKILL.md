@@ -77,11 +77,11 @@ Cada produto AUVP tem **a mesma estrutura de descoberta**:
 
 | Etapa | O que fazer | Artefato |
 |-------|-------------|----------|
-| 1. Catálogo | Listar rotas já conhecidas | `src/{produto}/catalog.ts` |
+| 1. Catálogo | Listar rotas já conhecidas | `src/{produto}/tools.ts` |
 | 2. Coleta | HAR, `capture_xhr`, bundles JS | `data/endpoint-discovery/` |
 | 3. Probe | Chamar endpoint e registrar status/shape | script ou Scrapling |
 | 4. Tool MCP | Implementar wrapper tipado | `src/{produto}/tools.ts` |
-| 5. Scan | Validar tools ao vivo | `npm run scan:{produto}` |
+| 5. Scan | Validar tools ao vivo | `npm run verify {produto}` |
 
 ```
 Progresso (repetir por produto):
@@ -89,9 +89,9 @@ Progresso (repetir por produto):
 - [ ] 2. Auth ok para esse produto?
 - [ ] 3. Listar catálogo atual (tool list_observed_routes)
 - [ ] 4. Coletar candidatos (HAR / capture_xhr / probe)
-- [ ] 5. Atualizar src/{produto}/catalog.ts
+- [ ] 5. Atualizar src/{produto}/tools.ts
 - [ ] 6. Criar tool + schema Zod
-- [ ] 7. npm run scan:{produto} && npm test
+- [ ] 7. npm run verify {produto} && npm test
 ```
 
 ---
@@ -103,9 +103,9 @@ Progresso (repetir por produto):
 | API | `https://financas-api.auvp.com.br` |
 | Frontend (dispara XHR) | `https://financas.auvp.com.br` |
 | Auth | Bearer (`~/.auvp-financas/access-token`) |
-| Catálogo | `src/financas/catalog.ts` |
+| Catálogo | `src/financas/tools.ts` |
 | Tool catálogo | `auvp_financas_list_observed_routes` |
-| Scan | `npm run scan:financas` |
+| Scan | `npm run verify financas` |
 
 **Como descobrir:** probe REST direto com bearer; navegar SPA com `capture_xhr=r"financas-api\.auvp\.com\.br/"`; HAR `financas.auvp.com.br.har`.
 
@@ -125,9 +125,9 @@ python scripts/discover_endpoints.py probe --site financas_api --path /budgets
 | API | `https://analitica.auvp.com.br/api/*` |
 | Frontend (dispara XHR) | `https://analitica.auvp.com.br` |
 | Auth | Cookie + `X-XSRF-TOKEN` (`~/.auvp-financas/analitica-cookie`) |
-| Catálogo | `src/analitica/catalog.ts` |
+| Catálogo | `src/analitica/tools.ts` |
 | Tool catálogo | `auvp_analitica_list_observed_routes` |
-| Scan | `npm run scan:analitica` |
+| Scan | `npm run verify analitica` |
 
 **Como descobrir:** `DynamicFetcher` + `capture_xhr=r"analitica\.auvp\.com\.br/api/"` em cada tela (`/acoes/:ticker`, `/rankings/...`); probe `GET /api/...`; HAR `analitica.auvp.com.br.har`.
 
@@ -148,9 +148,9 @@ python scripts/discover_endpoints.py probe --site analitica --path /api/codes --
 | API/AJAX | `https://comunidade.auvp.com.br` (IPS Suite) |
 | Frontend | mesmo host |
 | Auth | Cookie IPS (`ips4_member_id`, `ips4_login_key`) |
-| Catálogo | `src/comunidade/catalog.ts` |
+| Catálogo | `src/comunidade/tools.ts` |
 | Tool catálogo | `auvp_comunidade_list_observed_routes` |
-| Scan | `npm run scan:comunidade` |
+| Scan | `npm run verify comunidade` |
 
 **Como descobrir:** probe `GET /search/` (JSON com HTML embutido); `capture_xhr` ao navegar fóruns/tópicos; inspecionar `type`, `nodes`, paginação na busca IPS.
 
@@ -237,7 +237,7 @@ Saída: `data/endpoint-discovery/{produto}-*.json`
 | Analítica | `analitica.auvp.com.br.har` |
 | Comunidade | capturar ao explorar busca/fóruns |
 
-Fluxo: DevTools → Preserve log → navegar feature → exportar HAR → extrair hosts AUVP → normalizar paths → `catalog.ts` → probe → scan.
+Fluxo: DevTools → Preserve log → navegar feature → exportar HAR → extrair hosts AUVP → normalizar paths → `tools.ts` → probe → scan.
 
 ---
 
@@ -259,10 +259,10 @@ Fluxo: DevTools → Preserve log → navegar feature → exportar HAR → extrai
 
 | Artefato | Caminho |
 |----------|---------|
-| Catálogo | `src/financas/catalog.ts` · `src/analitica/catalog.ts` · `src/comunidade/catalog.ts` |
+| Catálogo | `src/financas/tools.ts` · `src/analitica/tools.ts` · `src/comunidade/tools.ts` |
 | Tools | `src/{produto}/tools.ts` |
 | Schemas | `src/mcp/schemas/zod.ts` + `json.ts` |
-| Scan | `src/{produto}/scan-tools.ts` |
+| Scan | `scripts/verify-tools.ts` |
 | Relatório | `data/{produto}-tools-report.json` |
 
 ---
@@ -270,9 +270,9 @@ Fluxo: DevTools → Preserve log → navegar feature → exportar HAR → extrai
 ## Validação
 
 ```bash
-npm run scan:financas
-npm run scan:analitica
-npm run scan:comunidade
+npm run verify financas
+npm run verify analitica
+npm run verify comunidade
 npm test
 ```
 

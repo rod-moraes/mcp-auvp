@@ -24,20 +24,13 @@ const RANKING_METRIC_LABELS: Record<string, string> = {
   earning_yield: "Earning yield",
 };
 
-const VIABILITY_LABELS: Record<string, string> = {
-  blue: "azul",
-  green: "verde",
-  yellow: "amarela",
-  red: "vermelha",
-};
-
-export interface AnaliticaRankingTableColumns {
-  cotacao: string | null;
-  viabilidade: string | null;
-  viabilidade_label: string | null;
-  metric_key: string;
-  metric_label: string;
-  metric_value: number | null;
+export interface AnaliticaRankingTableRow {
+  position: number;
+  code: string;
+  name: string | null;
+  sector: string | null;
+  price: string | null;
+  value: number | null;
   p_l: number | null;
   p_vp: number | null;
   valor_mercado: number | null;
@@ -47,23 +40,8 @@ export interface AnaliticaRankingTableColumns {
   media_atual_setor: number | null;
 }
 
-export interface AnaliticaRankingTableRow {
-  position: number;
-  code: string;
-  name: string | null;
-  sector: string | null;
-  columns: AnaliticaRankingTableColumns;
-  indicators?: Record<string, unknown>;
-}
-
 export interface AnaliticaRankingTableResponse {
-  ranking: {
-    key: string | null;
-    name: string | null;
-    description: string | null;
-    order: string | null;
-    mask: string | null;
-  };
+  ranking: { key: string; name: string; description: string | null };
   pagination: AnaliticaRankingPayload["pagination"];
   data: AnaliticaRankingTableRow[];
 }
@@ -100,69 +78,33 @@ function rankingMetricLabel(
   return RANKING_METRIC_LABELS[metricKey] ?? rankingName ?? metricKey;
 }
 
-function buildTableColumns(
-  item: AnaliticaRankingItem,
-  metricKey: string,
-  rankingName?: string,
-  viabilityByCode?: ReadonlyMap<string, string>,
-): AnaliticaRankingTableColumns {
-  const viability = viabilityByCode?.get(item.code) ?? null;
-
-  return {
-    cotacao: item.quote ?? null,
-    viabilidade: viability,
-    viabilidade_label: viability ? (VIABILITY_LABELS[viability] ?? viability) : null,
-    metric_key: metricKey,
-    metric_label: rankingMetricLabel(metricKey, rankingName),
-    metric_value: typeof item.value === "number" ? item.value : null,
-    p_l: indicatorValue(item.indicators, "p_l"),
-    p_vp: indicatorValue(item.indicators, "p_vp"),
-    valor_mercado: indicatorValue(item.indicators, "valor_mercado"),
-    roe: indicatorValue(item.indicators, "roe"),
-    roa: indicatorValue(item.indicators, "roa"),
-    media_hist_setor: sectorAverage(item.sector_average, "10_years"),
-    media_atual_setor: sectorAverage(item.sector_average, "12_months"),
-  };
-}
-
 export function formatAnaliticaRankingResponse(
   payload: AnaliticaRankingPayload,
-  options: {
-    includeIndicators?: boolean;
-    viabilityByCode?: ReadonlyMap<string, string>;
-  } = {},
 ): AnaliticaRankingTableResponse {
-  const metricKey = payload.associated_key ?? payload.key ?? "value";
+  const key = payload.associated_key ?? payload.key ?? "value";
+  const offset = (payload.pagination.page - 1) * payload.pagination.limit;
 
   return {
     ranking: {
-      key: payload.key ?? payload.associated_key ?? null,
-      name: payload.name ?? null,
+      key,
+      name: rankingMetricLabel(key, payload.name),
       description: payload.description ?? null,
-      order: payload.order ?? null,
-      mask: payload.mask ?? null,
     },
     pagination: payload.pagination,
-    data: payload.data.map((item, index) => {
-      const row: AnaliticaRankingTableRow = {
-        position:
-          (payload.pagination.page - 1) * payload.pagination.limit + index + 1,
-        code: item.code,
-        name: item.name ?? null,
-        sector: item.sector ?? null,
-        columns: buildTableColumns(
-          item,
-          metricKey,
-          payload.name,
-          options.viabilityByCode,
-        ),
-      };
-
-      if (options.includeIndicators) {
-        row.indicators = item.indicators;
-      }
-
-      return row;
-    }),
+    data: payload.data.map((item: AnaliticaRankingItem, index) => ({
+      position: offset + index + 1,
+      code: item.code,
+      name: item.name ?? null,
+      sector: item.sector ?? null,
+      price: item.quote ?? null,
+      value: typeof item.value === "number" ? item.value : null,
+      p_l: indicatorValue(item.indicators, "p_l"),
+      p_vp: indicatorValue(item.indicators, "p_vp"),
+      valor_mercado: indicatorValue(item.indicators, "valor_mercado"),
+      roe: indicatorValue(item.indicators, "roe"),
+      roa: indicatorValue(item.indicators, "roa"),
+      media_hist_setor: sectorAverage(item.sector_average, "10_years"),
+      media_atual_setor: sectorAverage(item.sector_average, "12_months"),
+    })),
   };
 }

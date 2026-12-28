@@ -1,200 +1,214 @@
+import { syncAnaliticaCookieFromDisk } from "../analitica/cookies.js";
+import { syncCarteiraTokenFromDisk } from "../carteira/auth.js";
 import {
-  getAnaliticaCookieFilePath,
-  loadPersistedAnaliticaCookieHeader,
-  syncAnaliticaCookieFromDisk,
-} from "../analitica/cookies.js";
-import {
-  getComunidadeCookieFilePath,
   isComunidadeGuestHtml,
-  loadPersistedComunidadeCookieHeader,
   syncComunidadeCookieFromDisk,
 } from "../comunidade/cookies.js";
-import {
-  getCarteiraTokenFilePath,
-  loadPersistedCarteiraToken,
-  syncCarteiraTokenFromDisk,
-} from "../carteira/auth.js";
 import { AuvpApiError } from "../core/errors.js";
 import type { AuvpFinancasClient } from "../core/http-client.js";
 import { ALL_AUVP_MODULES, type AuvpModule } from "../mcp/modules.js";
+import { syncMinhaCookieFromDisk } from "../minha/auth.js";
 import { runBrowserLogin } from "./browser-login.js";
 import { acquireAuthLoginLock } from "./login-lock.js";
 import {
-  getTokenFilePath,
   isBearerTokenExpired,
   loadPersistedBearerToken,
+  syncBearerTokenFromDisk,
 } from "./storage.js";
+
+const SILENT_TIMEOUT_MS = 15_000;
+/** Depois de uma renovação que falhou, não abre outro navegador a cada 401. */
+const SILENT_COOLDOWN_MS = 5 * 60_000;
+let silentBlockedUntil = 0;
 
 export interface EnsureAuthOptions {
   fresh?: boolean;
   forceBrowser?: boolean;
   interactive?: boolean;
-  skipSilent?: boolean;
   modules?: readonly AuvpModule[];
 }
 
 export interface EnsureAuthResult {
   status: "authenticated" | "login_required" | "failed";
   method: "existing_token" | "silent_browser" | "interactive_browser" | "none";
-  tokenPersisted: boolean;
-  tokenFile?: string;
-  profileDir?: string;
-  analiticaCookieCaptured?: boolean;
-  analiticaCookieFile?: string;
-  comunidadeCookieCaptured?: boolean;
-  comunidadeCookieFile?: string;
-  carteiraTokenCaptured?: boolean;
-  carteiraTokenFile?: string;
-  authStatus: ReturnType<AuvpFinancasClient["getAuthStatus"]>;
-  message?: string;
+  message: string;
+  /** Situação de cada módulo selecionado: um pode falhar sem derrubar os outros. */
+  modules: Partial<Record<AuvpModule, "ok" | "login_required">>;
 }
 
 export function applyPersistedAuthToClient(client: AuvpFinancasClient): void {
+  syncBearerTokenFromDisk(client);
   syncAnaliticaCookieFromDisk(client);
   syncComunidadeCookieFromDisk(client);
   syncCarteiraTokenFromDisk(client);
-  const token = loadPersistedBearerToken();
-  if (token) client.setBearerToken(token);
+  syncMinhaCookieFromDisk(client);
 }
 
-export function hasRequiredAuthMaterial(
-  client: AuvpFinancasClient,
-  modules: readonly AuvpModule[],
-): boolean {
+function hasAuthMaterial(client: AuvpFinancasClient, moduleName: AuvpModule): boolean {
   const status = client.getAuthStatus();
-  const token = loadPersistedBearerToken();
-  return modules.every((moduleName) => {
-    if (moduleName === "financas") {
+  switch (moduleName) {
+    case "financas": {
+      if (status.hasFinancasApiKey) return true;
+      const token = loadPersistedBearerToken();
       return status.hasBearerToken && (!token || isBearerTokenExpired(token) !== true);
     }
-    if (moduleName === "analitica") return status.hasAnaliticaCookie;
-    if (moduleName === "comunidade") return status.hasComunidadeCookie;
-    if (moduleName === "carteira") return status.hasCarteiraToken;
-    return true;
-  });
+    case "analitica":
+      return status.hasAnaliticaCookie;
+    case "comunidade":
+      return status.hasComunidadeCookie;
+    case "carteira":
+      return status.hasCarteiraToken;
+    case "minha":
+      return status.hasMinhaCookie;
+    case "dicionario":
+      return true;
+  }
 }
 
-export async function validateSelectedAuthentication(
+async function isModuleAuthenticated(
+  client: AuvpFinancasClient,
+  moduleName: AuvpModule,
+): Promise<boolean> {
+  if (!hasAuthMaterial(client, moduleName)) return false;
+  try {
+    switch (moduleName) {
+      case "financas":
+        await client.get("/accounts/list");
+        return true;
+      case "analitica":
+        // `/api/session` responde 200 mesmo sem login.
+        await client.getAnalitica("/api/auth/me");
+        return true;
+      case "comunidade":
+        return !isComunidadeGuestHtml(await client.getComunidadeText("/"));
+      case "carteira":
+        await client.getCarteira("/auth/me");
+        return true;
+      case "minha":
+        await client.getMinha("/api/auth/me");
+        return true;
+      case "dicionario":
+        return true;
+    }
+  } catch (error) {
+    if (error instanceof AuvpApiError && [401, 403].includes(error.status ?? 0)) {
+      return false;
+    }
+    throw error;
+  }
+}
+
+/** Módulos cuja sessão salva não funciona mais. */
+export async function findUnauthenticatedModules(
   client: AuvpFinancasClient,
   modules: readonly AuvpModule[],
-): Promise<boolean> {
-  if (!hasRequiredAuthMaterial(client, modules)) return false;
-
-  for (const moduleName of modules) {
-    try {
-      if (moduleName === "financas") await client.get("/users/profile");
-      else if (moduleName === "analitica") await client.getAnalitica("/api/auth/me");
-      else if (moduleName === "comunidade") {
-        if (isComunidadeGuestHtml(await client.getComunidadeText("/"))) return false;
-      }
-      else if (moduleName === "carteira") await client.getCarteira("/auth/me");
-    } catch (error) {
-      if (error instanceof AuvpApiError && [401, 403].includes(error.status ?? 0)) {
-        return false;
-      }
-      throw error;
-    }
-  }
-  return true;
+): Promise<AuvpModule[]> {
+  const checks = await Promise.all(
+    modules.map(async (name) => ({ name, ok: await isModuleAuthenticated(client, name) })),
+  );
+  return checks.filter((check) => !check.ok).map((check) => check.name);
 }
 
 export async function ensureAuth(
   client: AuvpFinancasClient,
   options: EnsureAuthOptions = {},
 ): Promise<EnsureAuthResult> {
-  const fresh = options.fresh ?? false;
-  const forceBrowser = options.forceBrowser ?? false;
-  const interactive = options.interactive ?? true;
-  const skipSilent = options.skipSilent ?? false;
+  const { fresh = false, forceBrowser = false, interactive = true } = options;
   const modules = options.modules ?? ALL_AUVP_MODULES;
-  applyPersistedAuthToClient(client);
+  const result = (
+    pending: readonly AuvpModule[],
+    status: EnsureAuthResult["status"],
+    method: EnsureAuthResult["method"],
+    message: string,
+  ): EnsureAuthResult => ({
+    status,
+    method,
+    message,
+    modules: Object.fromEntries(
+      modules.map((name) => [name, pending.includes(name) ? "login_required" : "ok"]),
+    ),
+  });
 
-  if (!forceBrowser && !fresh && (await validateSelectedAuthentication(client, modules))) {
-    return buildResult(client, "authenticated", "existing_token",
-      "As credenciais salvas dos módulos selecionados continuam válidas.");
+  applyPersistedAuthToClient(client);
+  let pending: readonly AuvpModule[] =
+    forceBrowser || fresh ? modules : await findUnauthenticatedModules(client, modules);
+  if (pending.length === 0) {
+    return result([], "authenticated", "existing_token", "As sessões salvas continuam válidas.");
   }
 
-  if (!fresh && !skipSilent) {
-    const silentResult = await runBrowserLogin({ headless: true, waitTimeoutMs: 25_000, modules });
-    if (silentResult) {
+  if (!fresh) {
+    const silent = await runBrowserLogin({
+      headless: true,
+      waitTimeoutMs: SILENT_TIMEOUT_MS,
+      modules: pending,
+    });
+    if (silent) {
       applyPersistedAuthToClient(client);
-      if (await validateSelectedAuthentication(client, modules)) {
-        return buildResult(client, "authenticated", "silent_browser",
-          "Sessão renovada silenciosamente com o perfil salvo.", silentResult.profileDir);
+      pending = await findUnauthenticatedModules(client, modules);
+      if (pending.length === 0) {
+        silentBlockedUntil = 0;
+        return result([], "authenticated", "silent_browser", "Sessões renovadas em segundo plano.");
       }
     }
   }
 
   if (!interactive) {
-    return buildResult(client, "login_required", "none",
-      "Autenticação necessária. Chame auvp_ensure_auth com interactive=true.");
+    return result(
+      pending,
+      "login_required",
+      "none",
+      `Falta login em: ${pending.join(", ")}. Chame auvp_ensure_auth para abrir o navegador.`,
+    );
   }
 
   const lock = await acquireAuthLoginLock();
-  if (!lock) {
-    applyPersistedAuthToClient(client);
-    if (await validateSelectedAuthentication(client, modules)) {
-      return buildResult(client, "authenticated", "existing_token",
-        "Outra instância concluiu o login e as credenciais foram reutilizadas.");
+  applyPersistedAuthToClient(client);
+  if (!lock || (!forceBrowser && !fresh)) {
+    pending = await findUnauthenticatedModules(client, modules);
+    if (pending.length === 0) {
+      lock?.release();
+      return result([], "authenticated", "existing_token", "Outra janela concluiu o login.");
     }
-    return buildResult(client, "login_required", "none",
-      "Outra instância está realizando o login. Tente novamente quando ela concluir.");
+  }
+  if (!lock) {
+    return result(
+      pending,
+      "login_required",
+      "none",
+      "Outra janela está fazendo o login. Tente de novo quando ela concluir.",
+    );
   }
 
   try {
-    applyPersistedAuthToClient(client);
-    if (!forceBrowser && !fresh && (await validateSelectedAuthentication(client, modules))) {
-      return buildResult(client, "authenticated", "existing_token",
-        "Outra instância já atualizou as credenciais salvas.");
-    }
-
-    const interactiveResult = await runBrowserLogin({
+    const login = await runBrowserLogin({
       fresh,
       headless: false,
       waitTimeoutMs: 10 * 60_000,
-      modules,
+      modules: pending,
     });
-    if (!interactiveResult) {
-      return buildResult(client, "login_required", "interactive_browser",
-        "Login ainda pendente na janela aberta. Conclua o SSO e chame auvp_ensure_auth novamente.");
+    if (!login) {
+      return result(
+        pending,
+        "login_required",
+        "interactive_browser",
+        "Login pendente na janela aberta. Conclua o acesso e chame auvp_ensure_auth de novo.",
+      );
     }
 
+    silentBlockedUntil = 0;
     applyPersistedAuthToClient(client);
-    if (!(await validateSelectedAuthentication(client, modules))) {
-      return buildResult(client, "failed", "interactive_browser",
-        "As credenciais foram capturadas, mas algum módulo selecionado ainda recusou a sessão. Tente fresh=true.",
-        interactiveResult.profileDir);
-    }
-
-    return buildResult(client, "authenticated", "interactive_browser",
-      "Login concluído e credenciais dos módulos selecionados salvas.", interactiveResult.profileDir);
+    pending = await findUnauthenticatedModules(client, modules);
+    return pending.length === 0
+      ? result([], "authenticated", "interactive_browser", "Login concluído.")
+      : result(
+          pending,
+          "failed",
+          "interactive_browser",
+          `O login foi feito, mas estes módulos ainda recusam a sessão: ${pending.join(", ")}. Os demais funcionam. Tente fresh=true se continuar.`,
+        );
   } finally {
     lock.release();
   }
-}
-
-function buildResult(
-  client: AuvpFinancasClient,
-  status: EnsureAuthResult["status"],
-  method: EnsureAuthResult["method"],
-  message: string,
-  profileDir?: string,
-): EnsureAuthResult {
-  return {
-    status,
-    method,
-    message,
-    profileDir,
-    tokenPersisted: Boolean(loadPersistedBearerToken()),
-    tokenFile: getTokenFilePath(),
-    analiticaCookieCaptured: Boolean(loadPersistedAnaliticaCookieHeader()),
-    analiticaCookieFile: getAnaliticaCookieFilePath(),
-    comunidadeCookieCaptured: Boolean(loadPersistedComunidadeCookieHeader()),
-    comunidadeCookieFile: getComunidadeCookieFilePath(),
-    carteiraTokenCaptured: Boolean(loadPersistedCarteiraToken()),
-    carteiraTokenFile: getCarteiraTokenFilePath(),
-    authStatus: client.getAuthStatus(),
-  };
 }
 
 export function shouldAutoLoginOnStart(env: NodeJS.ProcessEnv = process.env): boolean {
@@ -207,11 +221,13 @@ export function shouldForceLoginOnStart(env: NodeJS.ProcessEnv = process.env): b
   return Boolean(value && !["0", "false", "no"].includes(value));
 }
 
+/** Ao iniciar, só renova em segundo plano: abrir janela exige pedido explícito. */
 export function getBootstrapAuthOptions(
   env: NodeJS.ProcessEnv = process.env,
   modules: readonly AuvpModule[] = ALL_AUVP_MODULES,
 ): EnsureAuthOptions {
-  return { interactive: true, skipSilent: false, forceBrowser: shouldForceLoginOnStart(env), modules };
+  const force = shouldForceLoginOnStart(env);
+  return { interactive: force, forceBrowser: force, modules };
 }
 
 export async function bootstrapAuthOnStartup(
@@ -220,9 +236,8 @@ export async function bootstrapAuthOnStartup(
   modules: readonly AuvpModule[] = ALL_AUVP_MODULES,
 ): Promise<EnsureAuthResult | undefined> {
   if (!shouldAutoLoginOnStart(env)) return undefined;
-  console.error("[mcp-auvp] Verificando autenticação salva na inicialização…");
   const authResult = await ensureAuth(client, getBootstrapAuthOptions(env, modules));
-  console.error(`[mcp-auvp] Auth ${authResult.status} (${authResult.method}): ${authResult.message ?? ""}`);
+  console.error(`[mcp-auvp] Login ${authResult.status} (${authResult.method}): ${authResult.message}`);
   return authResult;
 }
 
@@ -230,8 +245,18 @@ export async function trySilentAuthRefresh(
   client: AuvpFinancasClient,
   modules: readonly AuvpModule[] = ALL_AUVP_MODULES,
 ): Promise<boolean> {
-  const silentResult = await runBrowserLogin({ headless: true, waitTimeoutMs: 25_000, modules });
-  if (!silentResult) return false;
-  applyPersistedAuthToClient(client);
-  return validateSelectedAuthentication(client, modules);
+  if (Date.now() < silentBlockedUntil) return false;
+  const login = await runBrowserLogin({
+    headless: true,
+    waitTimeoutMs: SILENT_TIMEOUT_MS,
+    modules,
+  });
+  if (login) {
+    applyPersistedAuthToClient(client);
+    if ((await findUnauthenticatedModules(client, modules)).length === 0) {
+      return true;
+    }
+  }
+  silentBlockedUntil = Date.now() + SILENT_COOLDOWN_MS;
+  return false;
 }

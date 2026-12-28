@@ -21,12 +21,14 @@ export interface ComunidadeTopicResult {
   url: string;
   forum?: string;
   forumUrl?: string;
-  replyCount: number;
+  page: number;
+  totalPages: number;
   posts: ComunidadeTopicPost[];
 }
 
 export interface ComunidadeGetTopicOptions {
   url: string;
+  page?: number;
 }
 
 export async function getComunidadeTopic(
@@ -34,8 +36,9 @@ export async function getComunidadeTopic(
   options: ComunidadeGetTopicOptions,
 ): Promise<ComunidadeTopicResult> {
   const path = normalizeTopicPath(options.url);
-  const html = await client.getComunidadeText(path);
-  return parseComunidadeTopicHtml(html, `${COMUNIDADE_ORIGIN}${path}`);
+  const page = options.page ?? 1;
+  const html = await client.getComunidadeText(page > 1 ? `${path}page/${page}/` : path);
+  return parseComunidadeTopicHtml(html, `${COMUNIDADE_ORIGIN}${path}`, page);
 }
 
 export function normalizeTopicPath(urlOrPath: string): string {
@@ -50,9 +53,7 @@ export function normalizeTopicPath(urlOrPath: string): string {
     );
   }
 
-  const path = parsed.pathname.endsWith("/")
-    ? parsed.pathname
-    : `${parsed.pathname}/`;
+  const path = `${parsed.pathname.replace(/\/page\/\d+\/?$/, "").replace(/\/$/, "")}/`;
 
   if (!/^\/topic\/\d+/i.test(path)) {
     throw new Error(
@@ -66,6 +67,7 @@ export function normalizeTopicPath(urlOrPath: string): string {
 export function parseComunidadeTopicHtml(
   html: string,
   topicUrl: string,
+  page = 1,
 ): ComunidadeTopicResult {
   const title =
     extractMetaContent(html, "og:title") ??
@@ -76,7 +78,11 @@ export function parseComunidadeTopicHtml(
     /<a[^>]*href=['"][^'"]*\/forum\/(\d+)[^'"]*['"][^>]*>([^<]+)<\/a>/i,
   );
 
-  const posts = parseTopicPosts(html, topicUrl);
+  const posts = parseTopicPosts(html, topicUrl).map((post) => ({
+    ...post,
+    isOriginalPost: post.isOriginalPost && page === 1,
+  }));
+  const pages = html.match(/data-pages=["'](\d+)["']/i);
 
   return {
     title: decodeHtmlEntities(stripHtml(title)),
@@ -85,7 +91,8 @@ export function parseComunidadeTopicHtml(
     forumUrl: forumMatch
       ? new URL(forumMatch[0].match(/href=['"]([^'"]+)['"]/i)?.[1] ?? "", COMUNIDADE_ORIGIN).toString()
       : undefined,
-    replyCount: Math.max(posts.length - 1, 0),
+    page,
+    totalPages: pages ? Number(pages[1]) : 1,
     posts,
   };
 }

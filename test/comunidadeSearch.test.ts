@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import {
-  extractCsrfKey,
   extractResultCount,
   parseComunidadeSearchHtml,
 } from "../src/comunidade/search.js";
@@ -52,13 +51,12 @@ describe("comunidadeSearch", () => {
     expect(results[0]?.excerpt).toContain("renda fixa");
   });
 
-  it("extracts result count and csrf key", () => {
+  it("extracts result count", () => {
     expect(
       extractResultCount("<p>Encontrou 4 resultados</p>"),
     ).toBe(4);
-    expect(
-      extractCsrfKey('<input type="hidden" name="csrfKey" value="abc123">'),
-    ).toBe("abc123");
+    expect(extractResultCount("<p>Encontrou 1.204 resultados</p>")).toBe(1204);
+    expect(extractResultCount("<p>Encontrou 1 resultado</p>")).toBe(1);
   });
 
   it("resolves forum ids and slugs", () => {
