@@ -4,6 +4,12 @@
 
 - **Analítica:** o `changePercent` de `auvp_analitica_get_quotes` vinha com o sinal trocado e comparava com a abertura do dia. Agora é a variação em % sobre o fechamento anterior (`-3.77` é queda de 3,77%), e o primeiro item da lista vem sem ele.
 
+## 1.1.1
+
+- **Instalação:** o comando do README agora é `claude mcp add -s user mcp-auvp -- npx -y mcp-auvp@latest`. Com `-s user`, o servidor funciona em todas as pastas, e não só naquela em que o comando foi rodado. Com `@latest`, ele também inicia dentro de uma cópia deste repositório, onde o `npx` falhava.
+
+O servidor e o painel são os mesmos da 1.1.0.
+
 ## 1.1.0
 
 - **Painel no navegador:** `auvp_open_dashboard` abre uma página local, só leitura, com três abas prontas: visão geral, gastos e investimentos.
