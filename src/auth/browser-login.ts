@@ -2,7 +2,7 @@ import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import type { Browser, BrowserContext, Page } from "playwright";
 import {
-  ANALITICA_HOME_URL,
+  ANALITICA_ORIGIN,
   buildCookieHeaderFromPlaywrightCookies,
   hasAnaliticaSessionCookie,
   getAnaliticaCookieFilePath,
@@ -12,6 +12,7 @@ import {
 import {
   COMUNIDADE_HOME_URL,
   hasComunidadeSessionCookie,
+  isComunidadeGuestHtml,
   getComunidadeCookieFilePath,
   loadPersistedComunidadeCookieHeader,
   persistComunidadeCookieHeader,
@@ -21,6 +22,7 @@ import {
   getDefaultAuthDir,
   getStorageStatePath,
   getTokenFilePath,
+  isBearerTokenExpired,
   persistBearerToken,
 } from "./storage.js";
 import { AuvpConfigError } from "../core/errors.js";
@@ -33,7 +35,10 @@ import {
 } from "../carteira/auth.js";
 import { ALL_AUVP_MODULES, type AuvpModule } from "../mcp/modules.js";
 
-const LOGIN_URL = "https://financas.auvp.com.br/sign-in";
+/** A própria API inicia o SSO; com a sessão do SSO viva, volta logado sem clique. */
+const LOGIN_URL =
+  "https://financas-api.auvp.com.br/auth/redirect-url?provider=auvp";
+const ANALITICA_SIGNIN_URL = `${ANALITICA_ORIGIN}/api/auth/signin`;
 const DASHBOARD_URL = "https://financas.auvp.com.br/";
 const FINANCAS_ORIGIN = "https://financas.auvp.com.br";
 
@@ -74,7 +79,9 @@ async function readAccessToken(
   context: BrowserContext,
 ): Promise<string | undefined> {
   const cookies = await context.cookies([FINANCAS_ORIGIN, DASHBOARD_URL]);
-  return cookies.find((cookie) => cookie.name === "accessToken")?.value;
+  const token = cookies.find((cookie) => cookie.name === "accessToken")?.value;
+  // O perfil salvo pode guardar um accessToken vencido: ele não conta como login.
+  return token && isBearerTokenExpired(token) !== true ? token : undefined;
 }
 
 async function waitForAccessToken(
@@ -123,6 +130,29 @@ async function persistStorageState(context: BrowserContext): Promise<void> {
   restrictToOwner(path, 0o600);
 }
 
+async function isAnaliticaSessionLive(context: BrowserContext): Promise<boolean> {
+  try {
+    const response = await context.request.get(
+      `${ANALITICA_ORIGIN}/api/auth/me`,
+      { timeout: 15_000 },
+    );
+    return response.ok();
+  } catch {
+    return false;
+  }
+}
+
+async function isComunidadeSessionLive(context: BrowserContext): Promise<boolean> {
+  try {
+    const response = await context.request.get(COMUNIDADE_HOME_URL, {
+      timeout: 15_000,
+    });
+    return response.ok() && !isComunidadeGuestHtml(await response.text());
+  } catch {
+    return false;
+  }
+}
+
 async function captureAnaliticaCookies(
   context: BrowserContext,
   page: Page,
@@ -145,7 +175,7 @@ async function captureAnaliticaCookies(
   });
 
   try {
-    await page.goto(ANALITICA_HOME_URL, {
+    await page.goto(ANALITICA_SIGNIN_URL, {
       waitUntil: "domcontentloaded",
       timeout: 60_000,
     });
@@ -171,7 +201,10 @@ async function captureAnaliticaCookies(
       break;
     }
 
-    if (hasAnaliticaSessionCookie(header)) {
+    if (
+      hasAnaliticaSessionCookie(header) &&
+      (await isAnaliticaSessionLive(context))
+    ) {
       const file = persistAnaliticaCookieHeader(header);
       console.error(`[mcp-auvp] Cookie do Analítica salvo em ${file}`);
       return file;
@@ -181,7 +214,7 @@ async function captureAnaliticaCookies(
       break;
     }
 
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(1_500);
   }
 
   console.error(
@@ -212,6 +245,12 @@ async function captureComunidadeCookies(
     }
   }
 
+  if (!(await isComunidadeSessionLive(context))) {
+    await page
+      .goto(`${COMUNIDADE_HOME_URL}login/`, { waitUntil: "domcontentloaded", timeout: 60_000 })
+      .catch(() => undefined);
+  }
+
   const deadline = Date.now() + timeoutMs;
   let lastReminderAt = Date.now();
   while (Date.now() < deadline) {
@@ -222,7 +261,10 @@ async function captureComunidadeCookies(
       break;
     }
 
-    if (hasComunidadeSessionCookie(header)) {
+    if (
+      hasComunidadeSessionCookie(header) &&
+      (await isComunidadeSessionLive(context))
+    ) {
       const file = persistComunidadeCookieHeader(header);
       console.error(`[mcp-auvp] Cookie da Comunidade salvo em ${file}`);
       return file;
@@ -239,7 +281,7 @@ async function captureComunidadeCookies(
       lastReminderAt = Date.now();
     }
 
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(1_500);
   }
 
   console.error(
@@ -383,18 +425,17 @@ async function runSilentBrowserLogin(
     return undefined;
   }
 
-  const { chromium } = await loadPlaywright();
   let browser: Browser | undefined;
 
   try {
-    browser = await chromium.launch({ headless: true });
+    browser = await launchHeadlessBrowser();
     const context = await browser.newContext({
       storageState: storageStatePath,
       locale: "pt-BR",
       viewport: { width: 1280, height: 800 },
     });
     const page = await context.newPage();
-    await page.goto(DASHBOARD_URL, {
+    await page.goto(LOGIN_URL, {
       waitUntil: "domcontentloaded",
       timeout: 30_000,
     });
@@ -418,8 +459,23 @@ async function runSilentBrowserLogin(
       captured.comunidadeCookieFile,
       captured.carteiraTokenFile,
     );
+  } catch (error) {
+    // Falha aqui não pode impedir o login visível.
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    console.error(`[mcp-auvp] Renovação silenciosa indisponível: ${message}`);
+    return undefined;
   } finally {
     await browser?.close();
+  }
+}
+
+/** Usa o Chrome instalado e só depois o Chromium do Playwright (download à parte). */
+async function launchHeadlessBrowser(): Promise<Browser> {
+  const { chromium } = await loadPlaywright();
+  try {
+    return await chromium.launch({ headless: true, channel: "chrome" });
+  } catch {
+    return chromium.launch({ headless: true });
   }
 }
 
@@ -436,10 +492,6 @@ async function launchPersistentContext(
       ? []
       : ["--start-maximized", "--disable-backgrounding-occluded-windows"],
   } as const;
-
-  if (headless) {
-    return chromium.launchPersistentContext(profileDir, baseOptions);
-  }
 
   try {
     return await chromium.launchPersistentContext(profileDir, {

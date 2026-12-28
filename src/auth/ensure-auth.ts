@@ -5,6 +5,7 @@ import {
 } from "../analitica/cookies.js";
 import {
   getComunidadeCookieFilePath,
+  isComunidadeGuestHtml,
   loadPersistedComunidadeCookieHeader,
   syncComunidadeCookieFromDisk,
 } from "../comunidade/cookies.js";
@@ -82,8 +83,10 @@ export async function validateSelectedAuthentication(
   for (const moduleName of modules) {
     try {
       if (moduleName === "financas") await client.get("/users/profile");
-      else if (moduleName === "analitica") await client.getAnalitica("/api/session");
-      else if (moduleName === "comunidade") await client.getComunidadeText("/");
+      else if (moduleName === "analitica") await client.getAnalitica("/api/auth/me");
+      else if (moduleName === "comunidade") {
+        if (isComunidadeGuestHtml(await client.getComunidadeText("/"))) return false;
+      }
       else if (moduleName === "carteira") await client.getCarteira("/auth/me");
     } catch (error) {
       if (error instanceof AuvpApiError && [401, 403].includes(error.status ?? 0)) {
