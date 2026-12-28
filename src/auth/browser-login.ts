@@ -1,19 +1,18 @@
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { Browser, BrowserContext, Page } from "playwright";
+import type { Browser, BrowserContext, Page } from "playwright-core";
 import {
-  ANALITICA_HOME_URL,
+  ANALITICA_ORIGIN,
   buildCookieHeaderFromPlaywrightCookies,
   hasAnaliticaSessionCookie,
   getAnaliticaCookieFilePath,
-  loadPersistedAnaliticaCookieHeader,
   persistAnaliticaCookieHeader,
 } from "../analitica/cookies.js";
 import {
   COMUNIDADE_HOME_URL,
   hasComunidadeSessionCookie,
+  isComunidadeGuestHtml,
   getComunidadeCookieFilePath,
-  loadPersistedComunidadeCookieHeader,
   persistComunidadeCookieHeader,
 } from "../comunidade/cookies.js";
 import {
@@ -21,18 +20,30 @@ import {
   getDefaultAuthDir,
   getStorageStatePath,
   getTokenFilePath,
+  isBearerTokenExpired,
   persistBearerToken,
 } from "./storage.js";
 import { AuvpConfigError } from "../core/errors.js";
+import { DEFAULT_CARTEIRA_BASE_URL } from "../core/config.js";
 import {
   CARTEIRA_HOME_URL,
   CARTEIRA_LOCAL_STORAGE_KEY,
   getCarteiraTokenFilePath,
   persistCarteiraToken,
 } from "../carteira/auth.js";
+import {
+  getMinhaCookieFilePath,
+  MINHA_API_BASE,
+  MINHA_SESSION_COOKIE,
+  MINHA_SIGNIN_URL,
+  persistMinhaCookie,
+} from "../minha/auth.js";
 import { ALL_AUVP_MODULES, type AuvpModule } from "../mcp/modules.js";
 
-const LOGIN_URL = "https://financas.auvp.com.br/sign-in";
+/** A própria API inicia o SSO; com a sessão do SSO viva, volta logado sem clique. */
+const LOGIN_URL =
+  "https://financas-api.auvp.com.br/auth/redirect-url?provider=auvp";
+const ANALITICA_SIGNIN_URL = `${ANALITICA_ORIGIN}/api/auth/signin`;
 const DASHBOARD_URL = "https://financas.auvp.com.br/";
 const FINANCAS_ORIGIN = "https://financas.auvp.com.br";
 
@@ -48,23 +59,17 @@ export interface BrowserLoginResult {
   tokenFile: string;
   profileDir: string;
   method: "silent_browser" | "interactive_browser";
-  analiticaCookieCaptured: boolean;
-  analiticaCookieFile?: string;
-  comunidadeCookieCaptured: boolean;
-  comunidadeCookieFile?: string;
-  carteiraTokenCaptured: boolean;
-  carteiraTokenFile?: string;
+  captured: CapturedModules;
 }
 
-let activeLogin: Promise<BrowserLoginResult | undefined> | null = null;
 let openInteractiveContext: BrowserContext | null = null;
 
 async function loadPlaywright() {
   try {
-    return await import("playwright");
+    return await import("playwright-core");
   } catch {
     throw new AuvpConfigError(
-      "Playwright is required for browser login. Run `npm install` and `npm run playwright:install` in the MCP project.",
+      "O login pelo navegador precisa do playwright-core. Reinstale o mcp-auvp.",
     );
   }
 }
@@ -73,7 +78,9 @@ async function readAccessToken(
   context: BrowserContext,
 ): Promise<string | undefined> {
   const cookies = await context.cookies([FINANCAS_ORIGIN, DASHBOARD_URL]);
-  return cookies.find((cookie) => cookie.name === "accessToken")?.value;
+  const token = cookies.find((cookie) => cookie.name === "accessToken")?.value;
+  // O perfil salvo pode guardar um accessToken vencido: ele não conta como login.
+  return token && isBearerTokenExpired(token) !== true ? token : undefined;
 }
 
 async function waitForAccessToken(
@@ -104,10 +111,45 @@ async function getOrCreatePage(context: BrowserContext): Promise<Page> {
   return context.newPage();
 }
 
+/** storage-state.json guarda todos os cookies da sessão: deixa só o dono ler. */
+function restrictToOwner(path: string, mode: number): void {
+  try {
+    chmodSync(path, mode);
+  } catch {
+    /* Windows / FS sem suporte a chmod */
+  }
+}
+
 async function persistStorageState(context: BrowserContext): Promise<void> {
   const path = getStorageStatePath();
-  mkdirSync(join(path, ".."), { recursive: true });
+  const dir = join(path, "..");
+  mkdirSync(dir, { recursive: true, mode: 0o700 });
+  restrictToOwner(dir, 0o700);
   await context.storageState({ path });
+  restrictToOwner(path, 0o600);
+}
+
+async function isAnaliticaSessionLive(context: BrowserContext): Promise<boolean> {
+  try {
+    const response = await context.request.get(
+      `${ANALITICA_ORIGIN}/api/auth/me`,
+      { timeout: 15_000 },
+    );
+    return response.ok();
+  } catch {
+    return false;
+  }
+}
+
+async function isComunidadeSessionLive(context: BrowserContext): Promise<boolean> {
+  try {
+    const response = await context.request.get(COMUNIDADE_HOME_URL, {
+      timeout: 15_000,
+    });
+    return response.ok() && !isComunidadeGuestHtml(await response.text());
+  } catch {
+    return false;
+  }
 }
 
 async function captureAnaliticaCookies(
@@ -117,22 +159,8 @@ async function captureAnaliticaCookies(
 ): Promise<string | undefined> {
   console.error("[mcp-auvp] Coletando cookies do Analítica…");
 
-  page.on("framenavigated", (frame) => {
-    if (frame !== page.mainFrame()) {
-      return;
-    }
-
-    const url = frame.url();
-    if (
-      url.includes("analitica.auvp.com.br") ||
-      url.includes("/api/auth/signin/callback")
-    ) {
-      console.error(`[mcp-auvp] Analítica: ${url}`);
-    }
-  });
-
   try {
-    await page.goto(ANALITICA_HOME_URL, {
+    await page.goto(ANALITICA_SIGNIN_URL, {
       waitUntil: "domcontentloaded",
       timeout: 60_000,
     });
@@ -153,12 +181,15 @@ async function captureAnaliticaCookies(
   while (Date.now() < deadline) {
     let header = "";
     try {
-      header = buildCookieHeaderFromPlaywrightCookies(await context.cookies());
+      header = buildCookieHeaderFromPlaywrightCookies(await context.cookies(ANALITICA_ORIGIN));
     } catch {
       break;
     }
 
-    if (hasAnaliticaSessionCookie(header)) {
+    if (
+      hasAnaliticaSessionCookie(header) &&
+      (await isAnaliticaSessionLive(context))
+    ) {
       const file = persistAnaliticaCookieHeader(header);
       console.error(`[mcp-auvp] Cookie do Analítica salvo em ${file}`);
       return file;
@@ -168,7 +199,7 @@ async function captureAnaliticaCookies(
       break;
     }
 
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(1_500);
   }
 
   console.error(
@@ -199,17 +230,26 @@ async function captureComunidadeCookies(
     }
   }
 
+  if (!(await isComunidadeSessionLive(context))) {
+    await page
+      .goto(`${COMUNIDADE_HOME_URL}login/`, { waitUntil: "domcontentloaded", timeout: 60_000 })
+      .catch(() => undefined);
+  }
+
   const deadline = Date.now() + timeoutMs;
   let lastReminderAt = Date.now();
   while (Date.now() < deadline) {
     let header = "";
     try {
-      header = buildCookieHeaderFromPlaywrightCookies(await context.cookies());
+      header = buildCookieHeaderFromPlaywrightCookies(await context.cookies(COMUNIDADE_HOME_URL));
     } catch {
       break;
     }
 
-    if (hasComunidadeSessionCookie(header)) {
+    if (
+      hasComunidadeSessionCookie(header) &&
+      (await isComunidadeSessionLive(context))
+    ) {
       const file = persistComunidadeCookieHeader(header);
       console.error(`[mcp-auvp] Cookie da Comunidade salvo em ${file}`);
       return file;
@@ -226,7 +266,7 @@ async function captureComunidadeCookies(
       lastReminderAt = Date.now();
     }
 
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(1_500);
   }
 
   console.error(
@@ -250,66 +290,132 @@ async function captureCarteiraToken(
     if (!message.includes("ERR_ABORTED") && !message.includes("Timeout")) throw error;
   }
 
+  // O perfil persistente guarda no localStorage o token antigo da Carteira.
+  // Ler ele direto salvava um token vencido (401) mesmo depois de um login novo.
+  // Só persistimos um token que o backend aceita; se o salvo estiver vencido,
+  // recarregamos a página para o site trocar o token.
   const deadline = Date.now() + timeoutMs;
+  let rejected: string | undefined;
+  let reloads = 0;
   while (Date.now() < deadline && !page.isClosed()) {
-    const token = await page.evaluate(
+    const raw = await page.evaluate(
       (key) => globalThis.localStorage?.getItem(key) ?? undefined,
       CARTEIRA_LOCAL_STORAGE_KEY,
     ).catch(() => undefined);
-    if (token) {
-      const file = persistCarteiraToken(token);
-      console.error(`[mcp-auvp] Token da Carteira salvo em ${file}`);
-      return file;
+    const token = normalizeCarteiraToken(raw);
+    if (token && token !== rejected) {
+      const status = await page.evaluate(
+        async ({ url, bearer }) => {
+          try {
+            const res = await fetch(url, { headers: { authorization: `Bearer ${bearer}` } });
+            return res.status;
+          } catch {
+            return 0;
+          }
+        },
+        { url: new URL("auth/me", ensureTrailingSlash(DEFAULT_CARTEIRA_BASE_URL)).toString(), bearer: token },
+      ).catch(() => 0);
+      if (status >= 200 && status < 300) {
+        const file = persistCarteiraToken(token);
+        console.error(`[mcp-auvp] Token da Carteira validado e salvo em ${file}`);
+        return file;
+      }
+      if (status === 401 || status === 403) {
+        console.error("[mcp-auvp] Token da Carteira no navegador está vencido; aguardando renovação…");
+        rejected = token;
+        if (reloads < 3) {
+          reloads += 1;
+          await page.goto(CARTEIRA_HOME_URL, { waitUntil: "domcontentloaded", timeout: 60_000 }).catch(() => undefined);
+        }
+      } else if (status === 0) {
+        // Falha de rede/CORS na checagem: mantém o comportamento antigo.
+        const file = persistCarteiraToken(token);
+        console.error(`[mcp-auvp] Token da Carteira salvo sem validação em ${file}`);
+        return file;
+      }
     }
-    await page.waitForTimeout(500);
+    await page.waitForTimeout(1000);
   }
   console.error("[mcp-auvp] Token da Carteira ainda não disponível após visitar o site.");
   return undefined;
 }
+
+async function captureMinhaCookie(
+  context: BrowserContext,
+  page: Page,
+  timeoutMs = 30_000,
+): Promise<string | undefined> {
+  console.error("[mcp-auvp] Coletando sessão da Minha AUVP…");
+  await page
+    .goto(MINHA_SIGNIN_URL, { waitUntil: "domcontentloaded", timeout: 60_000 })
+    .catch(() => undefined);
+
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline && !page.isClosed()) {
+    const cookies = await context.cookies(`${MINHA_API_BASE}/api`).catch(() => []);
+    const session = cookies.find((cookie) => cookie.name === MINHA_SESSION_COOKIE)?.value;
+    if (session) {
+      const live = await context.request
+        .get(`${MINHA_API_BASE}/api/auth/me`, { timeout: 15_000 })
+        .then((response) => response.ok())
+        .catch(() => false);
+      if (live) {
+        return persistMinhaCookie(session);
+      }
+    }
+    await page.waitForTimeout(1_000);
+  }
+  console.error("[mcp-auvp] Sessão da Minha AUVP ainda não disponível.");
+  return undefined;
+}
+
+export type CapturedModules = Partial<Record<AuvpModule, string>>;
 
 function buildLoginResult(
   token: string,
   tokenFile: string,
   profileDir: string,
   method: BrowserLoginResult["method"],
-  analiticaCookieFile?: string,
-  comunidadeCookieFile?: string,
-  carteiraTokenFile?: string,
+  captured: CapturedModules,
 ): BrowserLoginResult {
-  return {
-    token,
-    tokenFile,
-    profileDir,
-    method,
-    analiticaCookieCaptured: Boolean(analiticaCookieFile),
-    analiticaCookieFile,
-    comunidadeCookieCaptured: Boolean(comunidadeCookieFile),
-    comunidadeCookieFile,
-    carteiraTokenCaptured: Boolean(carteiraTokenFile),
-    carteiraTokenFile,
-  };
+  return { token, tokenFile, profileDir, method, captured };
 }
 
+const MODULE_CAPTURES: Partial<
+  Record<
+    AuvpModule,
+    (context: BrowserContext, page: Page, timeoutMs: number) => Promise<string | undefined>
+  >
+> = {
+  analitica: captureAnaliticaCookies,
+  comunidade: captureComunidadeCookies,
+  carteira: (_context, page, timeoutMs) => captureCarteiraToken(page, timeoutMs),
+  minha: captureMinhaCookie,
+};
+
+/** Cada módulo usa a própria aba, então o login demora o tempo do mais lento. */
 async function captureSelectedModuleAuth(
   context: BrowserContext,
-  page: Page,
   modules: readonly AuvpModule[],
   timeoutMs: number,
-): Promise<{
-  analiticaCookieFile?: string;
-  comunidadeCookieFile?: string;
-  carteiraTokenFile?: string;
-}> {
-  const analiticaCookieFile = modules.includes("analitica")
-    ? await captureAnaliticaCookies(context, page, timeoutMs)
-    : undefined;
-  const comunidadeCookieFile = modules.includes("comunidade")
-    ? await captureComunidadeCookies(context, page, timeoutMs)
-    : undefined;
-  const carteiraTokenFile = modules.includes("carteira")
-    ? await captureCarteiraToken(page, timeoutMs)
-    : undefined;
-  return { analiticaCookieFile, comunidadeCookieFile, carteiraTokenFile };
+): Promise<CapturedModules> {
+  const entries = await Promise.all(
+    modules.map(async (moduleName) => {
+      const capture = MODULE_CAPTURES[moduleName];
+      if (!capture) return undefined;
+      const page = await context.newPage();
+      try {
+        return [moduleName, await capture(context, page, timeoutMs)] as const;
+      } catch (error) {
+        const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+        console.error(`[mcp-auvp] Falha ao capturar a sessão de ${moduleName}: ${message}`);
+        return undefined;
+      } finally {
+        await page.close().catch(() => undefined);
+      }
+    }),
+  );
+  return Object.fromEntries(entries.filter((entry) => entry !== undefined)) as CapturedModules;
 }
 
 async function tryReadTokenFromOpenInteractiveContext(): Promise<
@@ -321,7 +427,7 @@ async function tryReadTokenFromOpenInteractiveContext(): Promise<
 
   try {
     const page = await getOrCreatePage(openInteractiveContext);
-    return waitForAccessToken(openInteractiveContext, page, 1_000);
+    return await waitForAccessToken(openInteractiveContext, page, 1_000);
   } catch {
     return undefined;
   }
@@ -337,18 +443,17 @@ async function runSilentBrowserLogin(
     return undefined;
   }
 
-  const { chromium } = await loadPlaywright();
   let browser: Browser | undefined;
 
   try {
-    browser = await chromium.launch({ headless: true });
+    browser = await launchHeadlessBrowser();
     const context = await browser.newContext({
       storageState: storageStatePath,
       locale: "pt-BR",
       viewport: { width: 1280, height: 800 },
     });
     const page = await context.newPage();
-    await page.goto(DASHBOARD_URL, {
+    await page.goto(LOGIN_URL, {
       waitUntil: "domcontentloaded",
       timeout: 30_000,
     });
@@ -359,20 +464,34 @@ async function runSilentBrowserLogin(
     }
 
     const savedTokenFile = persistBearerToken(token);
-    const captured = await captureSelectedModuleAuth(context, page, modules, 30_000);
+    const captured = await captureSelectedModuleAuth(context, modules, 30_000);
     await context.storageState({ path: storageStatePath });
+    restrictToOwner(storageStatePath, 0o600);
 
     return buildLoginResult(
       token,
       savedTokenFile,
       getBrowserProfileDir(),
       "silent_browser",
-      captured.analiticaCookieFile,
-      captured.comunidadeCookieFile,
-      captured.carteiraTokenFile,
+      captured,
     );
+  } catch (error) {
+    // Falha aqui não pode impedir o login visível.
+    const message = error instanceof Error ? error.message.split("\n")[0] : String(error);
+    console.error(`[mcp-auvp] Renovação silenciosa indisponível: ${message}`);
+    return undefined;
   } finally {
     await browser?.close();
+  }
+}
+
+/** Usa o Chrome instalado e só depois o Chromium do Playwright (download à parte). */
+async function launchHeadlessBrowser(): Promise<Browser> {
+  const { chromium } = await loadPlaywright();
+  try {
+    return await chromium.launch({ headless: true, channel: "chrome" });
+  } catch {
+    return chromium.launch({ headless: true });
   }
 }
 
@@ -389,10 +508,6 @@ async function launchPersistentContext(
       ? []
       : ["--start-maximized", "--disable-backgrounding-occluded-windows"],
   } as const;
-
-  if (headless) {
-    return chromium.launchPersistentContext(profileDir, baseOptions);
-  }
 
   try {
     return await chromium.launchPersistentContext(profileDir, {
@@ -434,6 +549,7 @@ async function runInteractiveBrowserLogin(
       getAnaliticaCookieFilePath(),
       getComunidadeCookieFilePath(),
       getCarteiraTokenFilePath(),
+      getMinhaCookieFilePath(),
     ]) {
       if (existsSync(credentialFile)) rmSync(credentialFile, { force: true });
     }
@@ -442,10 +558,7 @@ async function runInteractiveBrowserLogin(
   const pendingToken = await tryReadTokenFromOpenInteractiveContext();
   if (pendingToken) {
     const savedTokenFile = persistBearerToken(pendingToken);
-    const pendingPage = await getOrCreatePage(openInteractiveContext!);
-    const captured = await captureSelectedModuleAuth(
-      openInteractiveContext!, pendingPage, modules, 30_000,
-    );
+    const captured = await captureSelectedModuleAuth(openInteractiveContext!, modules, 30_000);
     await persistStorageState(openInteractiveContext!);
     await closeInteractiveBrowser();
 
@@ -454,9 +567,7 @@ async function runInteractiveBrowserLogin(
       savedTokenFile,
       profileDir,
       "interactive_browser",
-      captured.analiticaCookieFile,
-      captured.comunidadeCookieFile,
-      captured.carteiraTokenFile,
+      captured,
     );
   }
 
@@ -469,6 +580,10 @@ async function runInteractiveBrowserLogin(
 
   const context = await launchPersistentContext(profileDir, false);
   openInteractiveContext = context;
+  // O usuário pode fechar a janela sem concluir: o próximo login precisa abrir outra.
+  context.on("close", () => {
+    if (openInteractiveContext === context) openInteractiveContext = null;
+  });
   const page = await getOrCreatePage(context);
 
   page.on("framenavigated", (frame) => {
@@ -505,7 +620,7 @@ async function runInteractiveBrowserLogin(
     }
 
     const savedTokenFile = persistBearerToken(token);
-    const captured = await captureSelectedModuleAuth(context, page, modules, 60_000);
+    const captured = await captureSelectedModuleAuth(context, modules, 60_000);
     await persistStorageState(context);
 
     return buildLoginResult(
@@ -513,13 +628,11 @@ async function runInteractiveBrowserLogin(
       savedTokenFile,
       profileDir,
       "interactive_browser",
-      captured.analiticaCookieFile,
-      captured.comunidadeCookieFile,
-      captured.carteiraTokenFile,
+      captured,
     );
   } finally {
     if (openInteractiveContext) {
-      const token = await readAccessToken(openInteractiveContext);
+      const token = await readAccessToken(openInteractiveContext).catch(() => undefined);
       if (token) {
         await closeInteractiveBrowser();
       }
@@ -553,151 +666,66 @@ async function runBrowserLoginInternal(
   return runInteractiveBrowserLogin(options);
 }
 
-export interface RefreshSecondarySiteCookiesResult {
-  analiticaCookieFile?: string;
-  comunidadeCookieFile?: string;
-}
-
-export async function refreshSecondarySiteCookies(
-  options: { headless?: boolean } = {},
-): Promise<RefreshSecondarySiteCookiesResult> {
-  const needsAnalitica = !loadPersistedAnaliticaCookieHeader();
-  const needsComunidade = !loadPersistedComunidadeCookieHeader();
-  if (!needsAnalitica && !needsComunidade) {
-    return {};
-  }
-
-  const interactiveTimeoutMs = 10 * 60_000;
-  const headlessTimeoutMs = 60_000;
-
-  if (openInteractiveContext) {
-    const page = await getOrCreatePage(openInteractiveContext);
-    const analiticaCookieFile = needsAnalitica
-      ? await captureAnaliticaCookies(
-          openInteractiveContext,
-          page,
-          interactiveTimeoutMs,
-        )
-      : undefined;
-    const comunidadeCookieFile = needsComunidade
-      ? await captureComunidadeCookies(
-          openInteractiveContext,
-          page,
-          interactiveTimeoutMs,
-        )
-      : undefined;
-    return { analiticaCookieFile, comunidadeCookieFile };
-  }
-
-  const profileDir = getBrowserProfileDir();
-  const headless = options.headless ?? false;
-  if (!existsSync(profileDir)) {
-    if (headless) {
-      return {};
-    }
-
-    mkdirSync(getDefaultAuthDir(), { recursive: true });
-    mkdirSync(profileDir, { recursive: true });
-  }
-
-  if (headless) {
-    let context: BrowserContext | undefined;
-    try {
-      console.error(
-        "[mcp-auvp] Tentando capturar cookies do Analítica e da Comunidade em segundo plano…",
-      );
-      context = await launchPersistentContext(profileDir, true);
-      const page = await getOrCreatePage(context);
-      const analiticaCookieFile = needsAnalitica
-        ? await captureAnaliticaCookies(context, page, headlessTimeoutMs)
-        : undefined;
-      const comunidadeCookieFile = needsComunidade
-        ? await captureComunidadeCookies(context, page, headlessTimeoutMs)
-        : undefined;
-      return { analiticaCookieFile, comunidadeCookieFile };
-    } finally {
-      await context?.close();
-    }
-  }
-
-  console.error(
-    "[mcp-auvp] Abrindo navegador visível para concluir login no Analítica e na Comunidade…",
-  );
-
-  let context: BrowserContext;
-  try {
-    context = await launchPersistentContext(profileDir, false);
-  } catch (error) {
-    const message = error instanceof Error ? error.message : String(error);
-    console.error(`[mcp-auvp] Falha ao abrir o navegador: ${message}`);
-    throw error;
-  }
-
-  openInteractiveContext = context;
-  const page = await getOrCreatePage(context);
-
-  try {
-    await page.bringToFront();
-
-    const analiticaCookieFile = needsAnalitica
-      ? await captureAnaliticaCookies(context, page, interactiveTimeoutMs)
-      : undefined;
-    const comunidadeCookieFile = needsComunidade
-      ? await captureComunidadeCookies(context, page, interactiveTimeoutMs)
-      : undefined;
-
-    await persistStorageState(context);
-
-    const capturedAnalitica = !needsAnalitica || Boolean(analiticaCookieFile);
-    const capturedComunidade =
-      !needsComunidade || Boolean(comunidadeCookieFile);
-    if (capturedAnalitica && capturedComunidade) {
-      console.error(
-        "[mcp-auvp] Cookies secundários capturados. Fechando navegador.",
-      );
-      await closeInteractiveBrowser();
-    } else {
-      console.error(
-        "[mcp-auvp] Navegador mantido aberto — conclua o login e chame auvp_ensure_auth.",
-      );
-    }
-
-    return { analiticaCookieFile, comunidadeCookieFile };
-  } catch (error) {
-    console.error(
-      "[mcp-auvp] Navegador mantido aberto após erro na captura de cookies secundários.",
-    );
-    throw error;
-  }
-}
-
-export async function refreshAnaliticaCookiesOnly(
-  options: { headless?: boolean } = {},
-): Promise<string | undefined> {
-  const result = await refreshSecondarySiteCookies(options);
-  return result.analiticaCookieFile;
-}
-
-export async function refreshComunidadeCookiesOnly(
-  options: { headless?: boolean } = {},
-): Promise<string | undefined> {
-  const result = await refreshSecondarySiteCookies(options);
-  return result.comunidadeCookieFile;
-}
-
 export async function runBrowserLogin(
   options: BrowserLoginOptions = {},
 ): Promise<BrowserLoginResult | undefined> {
-  if (activeLogin) {
-    console.error(
-      "[mcp-auvp] Login já em andamento, aguardando a tentativa atual…",
+  return browserLogins.run(options);
+}
+
+type LoginRunner = (
+  options: BrowserLoginOptions,
+) => Promise<BrowserLoginResult | undefined>;
+
+/**
+ * Um navegador por vez. Só aproveita a tentativa em andamento quando ela cobre
+ * o pedido; do contrário, uma troca de conta receberia o login da conta antiga.
+ */
+export function createLoginQueue(runner: LoginRunner): { run: LoginRunner } {
+  let active:
+    | { options: BrowserLoginOptions; result: Promise<BrowserLoginResult | undefined> }
+    | undefined;
+
+  const covers = (current: BrowserLoginOptions, wanted: BrowserLoginOptions): boolean =>
+    Boolean(current.headless) === Boolean(wanted.headless) &&
+    Boolean(current.fresh) === Boolean(wanted.fresh) &&
+    (wanted.modules ?? ALL_AUVP_MODULES).every((name) =>
+      (current.modules ?? ALL_AUVP_MODULES).includes(name),
     );
-    return activeLogin;
+
+  return {
+    async run(options) {
+      while (active) {
+        if (covers(active.options, options)) return active.result;
+        // Com a janela aberta, a renovação silenciosa não espera o usuário.
+        if (options.headless && !active.options.headless) return undefined;
+        await active.result.catch(() => undefined);
+      }
+      const result = runner(options).finally(() => {
+        active = undefined;
+      });
+      active = { options, result };
+      return result;
+    },
+  };
+}
+
+const browserLogins = createLoginQueue(runBrowserLoginInternal);
+
+function normalizeCarteiraToken(raw: unknown): string | undefined {
+  if (typeof raw !== "string") return undefined;
+  let value = raw.trim();
+  // O site às vezes guarda o token como string JSON ("\"eyJ...\"").
+  if (value.startsWith('"') && value.endsWith('"')) {
+    try {
+      value = String(JSON.parse(value));
+    } catch {
+      // mantém o valor original
+    }
   }
+  value = value.replace(/^Bearer\s+/i, "").trim();
+  return value || undefined;
+}
 
-  activeLogin = runBrowserLoginInternal(options).finally(() => {
-    activeLogin = null;
-  });
-
-  return activeLogin;
+function ensureTrailingSlash(url: string): string {
+  return url.endsWith("/") ? url : `${url}/`;
 }

@@ -35,17 +35,14 @@ describe("bootstrap auth on startup", () => {
     ).toBe(true);
   });
 
-  it("validates and attempts silent renewal before visible login", () => {
-    expect(ensureAuthModule.getBootstrapAuthOptions({})).toEqual({
-      interactive: true,
-      skipSilent: false,
+  it("never opens a window on startup unless forced", () => {
+    expect(ensureAuthModule.getBootstrapAuthOptions({}, ["financas"])).toEqual({
+      interactive: false,
       forceBrowser: false,
-      modules: ["financas", "analitica", "comunidade", "carteira", "dicionario"],
+      modules: ["financas"],
     });
     expect(
-      ensureAuthModule.getBootstrapAuthOptions({
-        AUVP_FINANCAS_FORCE_LOGIN_ON_START: "1",
-      }).forceBrowser,
-    ).toBe(true);
+      ensureAuthModule.getBootstrapAuthOptions({ AUVP_FINANCAS_FORCE_LOGIN_ON_START: "1" }),
+    ).toMatchObject({ interactive: true, forceBrowser: true });
   });
 });

@@ -9,9 +9,9 @@ Mesma lógica para **Finanças**, **Analítica**, **Comunidade**, **Carteira** e
 | **Base API** | `financas-api.auvp.com.br` | `analitica.auvp.com.br/api/*` | `comunidade.auvp.com.br` |
 | **Frontend** | `financas.auvp.com.br` | `analitica.auvp.com.br` | mesmo host |
 | **Auth** | Bearer | Cookie + XSRF | Cookie IPS |
-| **Catálogo** | `src/financas/catalog.ts` | `src/analitica/catalog.ts` | `src/comunidade/catalog.ts` |
+| **Catálogo** | `src/financas/tools.ts` | `src/analitica/tools.ts` | `src/comunidade/tools.ts` |
 | **list_observed_routes** | `auvp_financas_*` | `auvp_analitica_*` | `auvp_comunidade_*` |
-| **Scan** | `scan:financas` | `scan:analitica` | `scan:comunidade` |
+| **Scan** | `verify financas` | `verify analitica` | `verify comunidade` |
 | **capture_xhr regex** | `financas-api\.auvp\.com\.br/` | `analitica\.auvp\.com\.br/api/` | `comunidade\.auvp\.com\.br/` |
 | **HAR ref.** | `financas.auvp.com.br.har` | `analitica.auvp.com.br.har` | capturar na exploração |
 
@@ -83,11 +83,11 @@ Rotas principais: `/api/session`, `/api/auth/me`, `/api/codes`, `/api/quotes/:ti
 
 ## Padrão ao adicionar rota (qualquer produto)
 
-1. Entrada tipada em `src/{produto}/catalog.ts`
+1. Entrada tipada em `src/{produto}/tools.ts`
 2. Tool em `src/{produto}/tools.ts`
 3. Schema em `src/mcp/schemas/`
-4. Probe em `src/{produto}/scan-tools.ts`
-5. Validar: `npm run scan:{produto}`
+4. Probe em `scripts/verify-tools.ts`
+5. Validar: `npm run verify {produto}`
 
 ## Scrapling — instalação (obrigatória)
 

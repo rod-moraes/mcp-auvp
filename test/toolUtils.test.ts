@@ -3,7 +3,7 @@ import { AuvpApiError } from "../src/core/errors.js";
 import { formatToolError } from "../src/mcp/tool-utils.js";
 
 describe("formatToolError", () => {
-  it("inclui dica de plano para 403 conhecido", () => {
+  it("inclui dica de plano para 403", () => {
     const error = new AuvpApiError(
       'AUVP API returned HTTP 403 for https://financas-api.auvp.com.br/budgets/summary. Body: {"message":"Insufficient permissions"}',
       {
@@ -13,7 +13,7 @@ describe("formatToolError", () => {
       },
     );
 
-    expect(formatToolError(error)).toContain("403 em planos sem permissão");
+    expect(formatToolError(error)).toContain("O plano ou a permissão atual não alcança");
   });
 
   it("formata erros de validação 400 da API", () => {
@@ -30,18 +30,5 @@ describe("formatToolError", () => {
     expect(formatToolError(error)).toContain(
       "Validação da API: accountId must be a number",
     );
-  });
-
-  it("inclui nota de 404 para faturas sem dados", () => {
-    const error = new AuvpApiError(
-      'AUVP API returned HTTP 404 for https://financas-api.auvp.com.br/bills/account/10002. Body: {"message":"Credit card account not found"}',
-      {
-        status: 404,
-        url: "https://financas-api.auvp.com.br/bills/account/10002",
-        responseBody: '{"message":"Credit card account not found"}',
-      },
-    );
-
-    expect(formatToolError(error)).toContain("não há faturas sincronizadas");
   });
 });

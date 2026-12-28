@@ -5,7 +5,7 @@ import {
 import type { QueryParams } from "./query.js";
 import { appendQueryParams } from "./query.js";
 import { AuvpApiError } from "./errors.js";
-import type { AuvpConfig, StringHeaders } from "./config.js";
+import type { StringHeaders } from "./config.js";
 import { loadConfigFromEnv } from "./config.js";
 
 export type FetchLike = (
@@ -23,10 +23,13 @@ export interface AuvpFinancasClientOptions {
   carteiraBaseUrl?: string;
   carteiraOrigin?: string;
   dicionarioBaseUrl?: string;
+  minhaBaseUrl?: string;
+  financasApiKey?: string;
+  /** Espera antes de repetir uma leitura que falhou de forma passageira. */
+  retryDelayMs?: number;
   timeoutMs?: number;
   extraHeaders?: StringHeaders;
   fetchImpl?: FetchLike;
-  initialCookieHeader?: string;
 }
 
 interface RequestOptions {
@@ -38,8 +41,18 @@ interface RequestOptions {
   responseType?: "json" | "text";
   extraHeaders?: StringHeaders;
   timeoutMs?: number;
-  authTarget?: "financas" | "analitica" | "comunidade" | "carteira" | "none";
+  authTarget?: AuthTarget;
 }
+
+type AuthTarget =
+  | "financas"
+  | "analitica"
+  | "comunidade"
+  | "carteira"
+  | "minha"
+  | "none";
+
+const TRANSIENT_STATUS = new Set([502, 503, 504]);
 
 export class AuvpFinancasClient {
   private readonly apiBaseUrl: URL;
@@ -51,14 +64,19 @@ export class AuvpFinancasClient {
   private readonly carteiraBaseUrl: URL;
   private readonly carteiraOrigin: string;
   private readonly dicionarioBaseUrl: URL;
+  private readonly minhaBaseUrl: URL;
+  private readonly minhaOrigin: string;
+  private readonly financasApiKey?: string;
+  private readonly retryDelayMs: number;
+  private readonly cache = new Map<string, { expiresAt: number; value: Promise<unknown> }>();
   private readonly timeoutMs: number;
   private readonly extraHeaders: StringHeaders;
   private readonly fetchImpl: FetchLike;
-  private readonly cookieJar = new Map<string, string>();
   private bearerToken?: string;
   private analiticaCookieHeader?: string;
   private comunidadeCookieHeader?: string;
   private carteiraToken?: string;
+  private minhaCookieHeader?: string;
 
   constructor(options: AuvpFinancasClientOptions = {}) {
     const envConfig = loadConfigFromEnv();
@@ -82,13 +100,14 @@ export class AuvpFinancasClient {
     this.dicionarioBaseUrl = new URL(
       options.dicionarioBaseUrl ?? envConfig.dicionarioBaseUrl,
     );
+    this.minhaBaseUrl = new URL(options.minhaBaseUrl ?? envConfig.minhaBaseUrl);
+    this.minhaOrigin = envConfig.minhaOrigin;
+    this.financasApiKey = options.financasApiKey ?? envConfig.financasApiKey;
+    this.retryDelayMs = options.retryDelayMs ?? 400;
     this.timeoutMs = options.timeoutMs ?? envConfig.timeoutMs;
     this.extraHeaders = options.extraHeaders ?? envConfig.extraHeaders;
     this.fetchImpl = options.fetchImpl ?? fetch;
 
-    if (options.initialCookieHeader) {
-      this.setSessionCookieHeader(options.initialCookieHeader);
-    }
   }
 
   async get(path: string, query?: QueryParams): Promise<unknown> {
@@ -107,9 +126,35 @@ export class AuvpFinancasClient {
     return this.request("DELETE", path, { query });
   }
 
-  async getAnalitica(path: string, query?: QueryParams): Promise<unknown> {
+  /** Guarda em memória dados de referência iguais para todos os usuários. */
+  async cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
+    const hit = this.cache.get(key);
+    if (hit && hit.expiresAt > Date.now()) {
+      return hit.value as Promise<T>;
+    }
+    const value = load();
+    this.cache.set(key, { expiresAt: Date.now() + ttlMs, value });
+    value.catch(() => this.cache.delete(key));
+    return value;
+  }
+
+  async getMinha(path: string, query?: QueryParams): Promise<unknown> {
     return this.request("GET", path, {
       query,
+      baseUrl: this.minhaBaseUrl,
+      origin: this.minhaOrigin,
+      authTarget: "minha",
+    });
+  }
+
+  async getAnalitica(
+    path: string,
+    query?: QueryParams,
+    options: Pick<RequestOptions, "timeoutMs"> = {},
+  ): Promise<unknown> {
+    return this.request("GET", path, {
+      query,
+      timeoutMs: options.timeoutMs,
       baseUrl: this.analiticaBaseUrl,
       origin: this.analiticaOrigin,
     });
@@ -239,43 +284,7 @@ export class AuvpFinancasClient {
     }) as Promise<string>;
   }
 
-  async fetchRaw(
-    input: string | URL,
-    init: RequestInit & { headers?: StringHeaders } = {},
-  ): Promise<Response> {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), this.timeoutMs);
-    const method = init.method ?? "GET";
-    const url = input instanceof URL ? input.toString() : input;
-
-    try {
-      const response = await this.fetchImpl(input, {
-        ...init,
-        headers: this.buildHeaders(init.headers),
-        signal: controller.signal,
-      });
-
-      this.storeSetCookieHeaders(extractSetCookieHeaders(response.headers));
-
-      return response;
-    } catch (error) {
-      if (controller.signal.aborted) {
-        throw new AuvpApiError(
-          `AUVP API request timed out after ${this.timeoutMs}ms: ${method} ${url}.`,
-          { url, cause: error },
-        );
-      }
-
-      throw new AuvpApiError(`AUVP API request failed: ${method} ${url}.`, {
-        url,
-        cause: error,
-      });
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
-  setBearerToken(token: string): void {
+  setBearerToken(token: string | undefined): void {
     this.bearerToken = token;
   }
 
@@ -285,6 +294,16 @@ export class AuvpFinancasClient {
 
   setAnaliticaCookieHeader(cookieHeader: string): void {
     this.analiticaCookieHeader = cookieHeader;
+  }
+
+  /**
+   * Mesmo cliente, sem o cookie da Analítica: um cookie vencido derruba até as
+   * rotas públicas. Não altera o original, que atende outras chamadas.
+   */
+  withoutAnaliticaSession(): AuvpFinancasClient {
+    const view = Object.create(this) as AuvpFinancasClient;
+    view.analiticaCookieHeader = undefined;
+    return view;
   }
 
   clearAnaliticaCookieHeader(): void {
@@ -319,61 +338,24 @@ export class AuvpFinancasClient {
     return this.carteiraToken;
   }
 
-  setSessionCookieHeader(cookieHeader: string): string[] {
-    const names: string[] = [];
-
-    for (const cookiePair of cookieHeader.split(";")) {
-      const parsed = parseCookiePair(cookiePair.trim());
-      if (!parsed) {
-        continue;
-      }
-
-      this.cookieJar.set(parsed.name, parsed.value);
-      names.push(parsed.name);
-    }
-
-    return names;
+  setMinhaCookieHeader(cookieHeader: string | undefined): void {
+    this.minhaCookieHeader = cookieHeader;
   }
 
-  storeSetCookieHeaders(setCookieHeaders: readonly string[]): string[] {
-    const names: string[] = [];
-
-    for (const setCookieHeader of setCookieHeaders) {
-      const [cookiePair = "", ...attributeParts] = setCookieHeader.split(";");
-      const parsed = parseCookiePair(cookiePair.trim());
-      if (!parsed) {
-        continue;
-      }
-
-      const shouldDelete =
-        parsed.value.length === 0 ||
-        attributeParts.some((attribute) =>
-          /^max-age=0$/i.test(attribute.trim()),
-        );
-
-      if (shouldDelete) {
-        this.cookieJar.delete(parsed.name);
-      } else {
-        this.cookieJar.set(parsed.name, parsed.value);
-      }
-
-      names.push(parsed.name);
-    }
-
-    return names;
+  hasFinancasApiKey(): boolean {
+    return this.financasApiKey !== undefined;
   }
 
   getAuthStatus(): {
     hasBearerToken: boolean;
-    hasSessionCookie: boolean;
     hasAnaliticaCookie: boolean;
     hasComunidadeCookie: boolean;
     hasCarteiraToken: boolean;
-    cookieNames: string[];
+    hasMinhaCookie: boolean;
+    hasFinancasApiKey: boolean;
   } {
     return {
       hasBearerToken: this.bearerToken !== undefined,
-      hasSessionCookie: this.cookieJar.size > 0,
       hasAnaliticaCookie: Boolean(
         this.analiticaCookieHeader && this.analiticaCookieHeader.length > 0,
       ),
@@ -381,15 +363,41 @@ export class AuvpFinancasClient {
         this.comunidadeCookieHeader && this.comunidadeCookieHeader.length > 0,
       ),
       hasCarteiraToken: Boolean(this.carteiraToken),
-      cookieNames: this.getSessionCookieNames(),
+      hasMinhaCookie: Boolean(this.minhaCookieHeader),
+      hasFinancasApiKey: this.financasApiKey !== undefined,
     };
   }
 
-  getSessionCookieNames(): string[] {
-    return [...this.cookieJar.keys()].sort();
+  private async request(
+    method: "GET" | "PATCH" | "POST" | "DELETE",
+    path: string,
+    options: RequestOptions = {},
+  ): Promise<unknown> {
+    return this.requestWithRetry(method, path, options);
   }
 
-  private async request(
+  private async requestWithRetry(
+    method: "GET" | "PATCH" | "POST" | "DELETE",
+    path: string,
+    options: RequestOptions,
+  ): Promise<unknown> {
+    try {
+      return await this.send(method, path, options);
+    } catch (error) {
+      // Só leituras: repetir uma escrita poderia duplicá-la.
+      const transient =
+        method === "GET" &&
+        error instanceof AuvpApiError &&
+        TRANSIENT_STATUS.has(error.status ?? 0);
+      if (!transient) {
+        throw error;
+      }
+      await new Promise((resolve) => setTimeout(resolve, this.retryDelayMs));
+      return this.send(method, path, options);
+    }
+  }
+
+  private async send(
     method: "GET" | "PATCH" | "POST" | "DELETE",
     path: string,
     options: RequestOptions = {},
@@ -424,7 +432,6 @@ export class AuvpFinancasClient {
       }
 
       const response = await this.fetchImpl(url, init);
-      this.storeSetCookieHeaders(extractSetCookieHeaders(response.headers));
       const responseText = await response.text();
 
       if (!response.ok) {
@@ -442,13 +449,29 @@ export class AuvpFinancasClient {
         return null;
       }
 
+      const isAnalitica = options.origin === this.analiticaOrigin;
+      if (isAnalitica && isAnaliticaLoginPage(responseText)) {
+        throw new AuvpApiError(
+          `A Analítica devolveu a tela de login para ${url.toString()}.`,
+          { status: 401, url: url.toString() },
+        );
+      }
+
       if (options.responseType === "text") {
         return responseText;
       }
 
       try {
-        return JSON.parse(responseText) as unknown;
+        const parsed = JSON.parse(responseText) as unknown;
+        if (isAnalitica) {
+          assertNoEmbeddedError(parsed, url.toString(), responseText);
+        }
+        return parsed;
       } catch (error) {
+        if (error instanceof AuvpApiError) {
+          throw error;
+        }
+
         throw new AuvpApiError(
           `AUVP API returned invalid JSON for ${method} ${url.toString()}.`,
           {
@@ -484,7 +507,7 @@ export class AuvpFinancasClient {
     overrides: StringHeaders = {},
     includeJsonContentType = false,
     originOverride?: string,
-    authTarget?: RequestOptions["authTarget"],
+    authTarget?: AuthTarget,
   ): StringHeaders {
     const origin = originOverride ?? this.origin;
     const target =
@@ -553,7 +576,20 @@ export class AuvpFinancasClient {
       return headers;
     }
 
+    if (target === "minha") {
+      headers["user-agent"] = ANALITICA_BROWSER_UA;
+      if (this.minhaCookieHeader && !hasHeader(headers, "cookie")) {
+        headers.cookie = this.minhaCookieHeader;
+      }
+      return headers;
+    }
+
     if (target === "none") {
+      return headers;
+    }
+
+    if (this.financasApiKey) {
+      headers["x-api-key"] = this.financasApiKey;
       return headers;
     }
 
@@ -561,19 +597,10 @@ export class AuvpFinancasClient {
       headers.authorization = `Bearer ${this.bearerToken}`;
     }
 
-    const cookieHeader = this.getSessionCookieHeader();
-    if (cookieHeader && !hasHeader(headers, "cookie")) {
-      headers.cookie = cookieHeader;
-    }
 
     return headers;
   }
 
-  private getSessionCookieHeader(): string {
-    return [...this.cookieJar.entries()]
-      .map(([name, value]) => `${name}=${value}`)
-      .join("; ");
-  }
 }
 
 function buildHttpErrorMessage(
@@ -587,45 +614,42 @@ function buildHttpErrorMessage(
       : "";
 
   if (status === 429) {
-    return `AUVP API rate limit reached for ${url}.${bodyPreview}`;
+    return `Limite de requisições da AUVP atingido em ${url}. Espere um minuto.${bodyPreview}`;
   }
 
-  return `AUVP API returned HTTP ${status} for ${url}.${bodyPreview}`;
+  return `A AUVP respondeu HTTP ${status} em ${url}.${bodyPreview}`;
 }
 
-export function extractSetCookieHeaders(headers: Headers): string[] {
-  const headersWithCookies = headers as Headers & {
-    getSetCookie?: () => string[];
+/** Com a sessão vencida, as páginas da Analítica trazem o login com HTTP 200. */
+function isAnaliticaLoginPage(text: string): boolean {
+  return /<title>[^<]*Login AUVP/i.test(text);
+}
+
+/** Algumas rotas da Analítica respondem HTTP 200 com o erro dentro do corpo. */
+function assertNoEmbeddedError(
+  payload: unknown,
+  url: string,
+  responseBody: string,
+): void {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) return;
+  const { status, body } = payload as {
+    status?: unknown;
+    body?: { message?: unknown };
   };
-  const setCookieHeaders = headersWithCookies.getSetCookie?.();
-
-  if (setCookieHeaders && setCookieHeaders.length > 0) {
-    return setCookieHeaders;
-  }
-
-  const combinedSetCookieHeader = headers.get("set-cookie");
-  if (!combinedSetCookieHeader) {
-    return [];
-  }
-
-  return combinedSetCookieHeader.split(/,(?=\s*[^;,]+=)/).map((value) =>
-    value.trim(),
+  const message = typeof body?.message === "string" ? body.message : undefined;
+  const code =
+    typeof status === "number" && status >= 400 && status < 600
+      ? status
+      : message && /unauthorized/i.test(message)
+        ? 401
+        : message && /bad request/i.test(message)
+          ? 400
+          : undefined;
+  if (code === undefined) return;
+  throw new AuvpApiError(
+    `A Analítica recusou a consulta (${code}${message ? `: ${message}` : ""}) em ${url}.`,
+    { status: code, url, responseBody },
   );
-}
-
-function parseCookiePair(
-  cookiePair: string,
-): { name: string; value: string } | undefined {
-  const separatorIndex = cookiePair.indexOf("=");
-
-  if (separatorIndex <= 0) {
-    return undefined;
-  }
-
-  return {
-    name: cookiePair.slice(0, separatorIndex).trim(),
-    value: cookiePair.slice(separatorIndex + 1).trim(),
-  };
 }
 
 function hasHeader(headers: StringHeaders, name: string): boolean {

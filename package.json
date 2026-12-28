@@ -1,9 +1,8 @@
 {
   "name": "mcp-auvp",
-  "version": "0.1.0",
-  "description": "MCP server for AUVP Finanças, Analítica and Comunidade.",
+  "version": "1.0.0",
+  "description": "Servidor MCP da AUVP: Finanças, Analítica, Comunidade, Carteira, Dicionário e Minha AUVP.",
   "type": "module",
-  "private": true,
   "repository": {
     "type": "git",
     "url": "git+https://github.com/rod-moraes/mcp-auvp.git"
@@ -15,9 +14,8 @@
   "files": [
     "bin",
     "dist",
-    "src",
-    "package.json",
-    "README.md"
+    "README.md",
+    "CHANGELOG.md"
   ],
   "bin": {
     "mcp-auvp": "./bin/run.mjs"
@@ -26,29 +24,35 @@
     "prepare": "npm run build",
     "build": "tsc -p tsconfig.build.json",
     "dev": "tsx src/index.ts",
-    "playwright:install": "playwright install chromium",
+    "playwright:install": "playwright-core install chromium",
     "test": "vitest run",
-    "scan:financas": "tsx scripts/scan-financas-tools.ts",
-    "scan:analitica": "tsx scripts/scan-analitica-tools.ts",
-    "audit:analitica": "tsx scripts/audit-analitica-tools.ts",
     "discover:all": ".venv-scrapling/bin/python scripts/discover_endpoints.py all",
-    "scan:comunidade": "tsx scripts/scan-comunidade-tools.ts",
-    "scan:carteira": "tsx scripts/scan-carteira-tools.ts",
-    "scan:dicionario": "tsx scripts/scan-dicionario-tools.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "verify": "tsx scripts/verify-tools.ts",
+    "check": "npm run typecheck && npm test && npm run build",
+    "prepublishOnly": "npm run check",
+    "docs:tools": "tsx scripts/generate-tools-doc.ts"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.15.1",
-    "playwright": "^1.55.0",
-    "tsx": "^4.20.3",
-    "zod": "^3.25.76"
+    "@modelcontextprotocol/server": "^2.6.0",
+    "playwright-core": "^1.66.1",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^24.0.15",
-    "typescript": "^5.8.3",
-    "vitest": "^3.2.4"
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "engines": {
-    "node": ">=20.18.0"
-  }
+    "node": ">=22.12.0"
+  },
+  "keywords": [
+    "mcp",
+    "auvp",
+    "model-context-protocol",
+    "financas",
+    "investimentos"
+  ],
+  "license": "MIT"
 }

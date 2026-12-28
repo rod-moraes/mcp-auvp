@@ -1,123 +1,109 @@
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { ensureAuth } from "../src/auth/ensure-auth.js";
-import type { AuvpFinancasClient } from "../src/core/http-client.js";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("../src/auth/browser-login.js", () => ({ runBrowserLogin: vi.fn() }));
 import { runBrowserLogin } from "../src/auth/browser-login.js";
+import { checkModules, ensureAuth, trySilentAuthRefresh } from "../src/auth/ensure-auth.js";
+import { fakeApi } from "./helpers/fake-api.js";
 
-const tempDirs: string[] = [];
-const previousEnv = new Map<string, string | undefined>();
+const login = vi.mocked(runBrowserLogin);
+let dir: string;
 
-afterEach(() => {
-  for (const [key, value] of previousEnv) {
-    if (value === undefined) delete process.env[key];
-    else process.env[key] = value;
-  }
-  previousEnv.clear();
-  for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true });
-  vi.clearAllMocks();
+function jwt(expiresIn: number): string {
+  const part = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  return `${part({ alg: "none" })}.${part({ exp: Math.floor(Date.now() / 1_000) + expiresIn })}.x`;
+}
+const saveToken = (expiresIn: number) => writeFileSync(join(dir, "access-token"), jwt(expiresIn));
+const loggedIn = { token: "t", tokenFile: "", profileDir: "", method: "silent_browser", captured: {} } as const;
+
+beforeEach(() => {
+  login.mockReset();
+  dir = mkdtempSync(join(tmpdir(), "auvp-auth-"));
+  vi.stubEnv("AUVP_FINANCAS_ACCESS_TOKEN_FILE", join(dir, "access-token"));
+  vi.stubEnv("AUVP_ANALITICA_COOKIE_FILE", join(dir, "analitica"));
+  vi.stubEnv("AUVP_COMUNIDADE_COOKIE_FILE", join(dir, "comunidade"));
+  vi.stubEnv("AUVP_AUTH_LOGIN_LOCK_FILE", join(dir, "lock"));
+  return () => vi.unstubAllEnvs();
 });
 
-function createToken(expOffsetSeconds: number): string {
-  const header = Buffer.from(JSON.stringify({ alg: "HS256", typ: "JWT" })).toString("base64url");
-  const payload = Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + expOffsetSeconds })).toString("base64url");
-  return `${header}.${payload}.signature`;
-}
-
-function setupFiles(token: string): { dir: string; tokenFile: string } {
-  const dir = mkdtempSync(join(tmpdir(), "auvp-ensure-"));
-  tempDirs.push(dir);
-  const tokenFile = join(dir, "access-token");
-  writeFileSync(tokenFile, `${token}\n`, "utf8");
-  setEnv("AUVP_FINANCAS_ACCESS_TOKEN_FILE", tokenFile);
-  setEnv("AUVP_ANALITICA_COOKIE_FILE", join(dir, "analitica-cookie"));
-  setEnv("AUVP_COMUNIDADE_COOKIE_FILE", join(dir, "comunidade-cookie"));
-  setEnv("AUVP_CARTEIRA_ACCESS_TOKEN_FILE", join(dir, "carteira-token"));
-  setEnv("AUVP_AUTH_LOGIN_LOCK_FILE", join(dir, "auth-login.lock"));
-  return { dir, tokenFile };
-}
-
-function setEnv(key: string, value: string): void {
-  if (!previousEnv.has(key)) previousEnv.set(key, process.env[key]);
-  process.env[key] = value;
-}
-
-function createMockClient(statusOverrides: Record<string, boolean> = {}): AuvpFinancasClient {
-  const status = {
-    hasBearerToken: true,
-    hasSessionCookie: false,
-    hasAnaliticaCookie: false,
-    hasComunidadeCookie: false,
-    hasCarteiraToken: false,
-    cookieNames: [],
-    ...statusOverrides,
-  };
-  return {
-    get: vi.fn().mockResolvedValue({ id: 1 }),
-    getAnalitica: vi.fn().mockResolvedValue({ id: 1 }),
-    getComunidadeText: vi.fn().mockResolvedValue("<html></html>"),
-    getCarteira: vi.fn().mockResolvedValue({ _id: "user-1" }),
-    setBearerToken: vi.fn(),
-    setAnaliticaCookieHeader: vi.fn(),
-    clearAnaliticaCookieHeader: vi.fn(),
-    setComunidadeCookieHeader: vi.fn(),
-    clearComunidadeCookieHeader: vi.fn(),
-    setCarteiraToken: vi.fn(),
-    clearCarteiraToken: vi.fn(),
-    getAuthStatus: vi.fn().mockReturnValue(status),
-  } as unknown as AuvpFinancasClient;
-}
-
 describe("ensureAuth", () => {
-  it("reuses a valid Finanças token without opening a browser", async () => {
-    setupFiles(createToken(3600));
-    const client = createMockClient();
-    const result = await ensureAuth(client, { interactive: false, modules: ["financas"] });
-    expect(result.status).toBe("authenticated");
-    expect(result.method).toBe("existing_token");
-    expect(runBrowserLogin).not.toHaveBeenCalled();
+  it("reaproveita a sessão válida sem abrir navegador", async () => {
+    saveToken(3_600);
+    const api = fakeApi({ "GET /accounts/list": [] });
+    const result = await ensureAuth(api.client, { modules: ["financas"] });
+    expect(result).toMatchObject({ status: "authenticated", method: "existing_token", modules: { financas: "ok" } });
+    expect(login).not.toHaveBeenCalled();
   });
 
-  it("validates only selected modules", async () => {
-    setupFiles(createToken(3600));
-    const client = createMockClient({ hasAnaliticaCookie: true });
-    const result = await ensureAuth(client, {
-      interactive: false,
-      modules: ["financas", "analitica"],
-    });
-    expect(result.status).toBe("authenticated");
-    expect(client.get).toHaveBeenCalledTimes(1);
-    expect(client.getAnalitica).toHaveBeenCalledTimes(1);
-    expect(client.getComunidadeText).not.toHaveBeenCalled();
-    expect(client.getCarteira).not.toHaveBeenCalled();
+  it("renova só o módulo que perdeu a sessão", async () => {
+    saveToken(3_600);
+    const api = fakeApi({ "GET /accounts/list": [] });
+    login.mockResolvedValue(undefined);
+    const result = await ensureAuth(api.client, { interactive: false, modules: ["financas", "analitica"] });
+    expect(login).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ headless: true, modules: ["analitica"] }));
+    expect(result).toMatchObject({ status: "login_required", modules: { financas: "ok", analitica: "login_required" } });
   });
 
-  it("tries silent renewal before reporting that login is required", async () => {
-    setupFiles(createToken(-120));
-    vi.mocked(runBrowserLogin).mockResolvedValue(undefined);
-    const result = await ensureAuth(createMockClient(), {
-      interactive: false,
-      modules: ["financas"],
+  it("abre a janela só depois que a renovação em segundo plano falha", async () => {
+    login.mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
+      saveToken(3_600);
+      return { ...loggedIn, method: "interactive_browser" };
     });
+    const api = fakeApi({ "GET /accounts/list": [] });
+    const result = await ensureAuth(api.client, { modules: ["financas"] });
+    expect(login.mock.calls.map(([options]) => options?.headless)).toEqual([true, false]);
+    expect(result).toMatchObject({ status: "authenticated", method: "interactive_browser" });
+  });
+
+  it("não aceita sessão de visitante na Comunidade nem /api/session na Analítica", async () => {
+    writeFileSync(join(dir, "analitica"), "kc-id-token=x");
+    writeFileSync(join(dir, "comunidade"), "ips4_member_id=1; ips4_login_key=x");
+    const api = fakeApi({ "GET /": "<script>memberID: 0,</script>", "GET /api/session": { id: "s" }, "GET /api/auth/me": new Response("{}", { status: 401 }) });
+    login.mockResolvedValue(undefined);
+    const result = await ensureAuth(api.client, { interactive: false, modules: ["analitica", "comunidade"] });
+    expect(result.modules).toEqual({ analitica: "login_required", comunidade: "login_required" });
+  });
+
+  it("com chave de API, Finanças não depende do navegador", async () => {
+    const api = fakeApi({ "GET /accounts/list": [] }, { financasApiKey: "auvp_x" });
+    expect(await checkModules(api.client, ["financas"])).toEqual({ financas: "ok" });
+  });
+
+  it("um site fora do ar não impede o login dos outros", async () => {
+    saveToken(3_600);
+    writeFileSync(join(dir, "comunidade"), "ips4_member_id=1; ips4_login_key=x");
+    const api = fakeApi({ "GET /accounts/list": [], "GET /": new Response("", { status: 503 }) });
+    const result = await ensureAuth(api.client, { modules: ["financas", "comunidade"] });
+    expect(result).toMatchObject({ status: "authenticated", modules: { financas: "ok", comunidade: "unavailable" } });
+    expect(result.message).toContain("Fora do ar agora: comunidade");
+    expect(login).not.toHaveBeenCalled();
+  });
+
+  it("depois de trocar de conta, não sobra token da conta anterior", async () => {
+    vi.stubEnv("AUVP_CARTEIRA_ACCESS_TOKEN_FILE", join(dir, "carteira"));
+    const api = fakeApi({ "GET /auth/me": { _id: "conta-antiga" }, "GET /accounts/list": [] });
+    api.client.setCarteiraToken("antigo");
+    api.client.setBearerToken("antigo");
+    login.mockResolvedValue(undefined);
+    const result = await ensureAuth(api.client, { interactive: false, modules: ["financas", "carteira"] });
+    expect(result.modules).toEqual({ financas: "login_required", carteira: "login_required" });
+    expect(api.calls).toEqual([]);
+  });
+
+  it("trata arquivo de token vazio como ausente", async () => {
+    writeFileSync(join(dir, "access-token"), "");
+    login.mockResolvedValue(undefined);
+    const result = await ensureAuth(fakeApi({}).client, { interactive: false, modules: ["financas"] });
     expect(result.status).toBe("login_required");
-    expect(runBrowserLogin).toHaveBeenCalledWith(expect.objectContaining({ headless: true }));
   });
 
-  it("opens one visible browser only after silent renewal fails", async () => {
-    setupFiles(createToken(-120));
-    vi.mocked(runBrowserLogin)
-      .mockResolvedValueOnce(undefined)
-      .mockResolvedValueOnce(undefined);
-    const result = await ensureAuth(createMockClient(), {
-      interactive: true,
-      modules: ["financas"],
-    });
-    expect(result.status).toBe("login_required");
-    expect(result.method).toBe("interactive_browser");
-    expect(runBrowserLogin).toHaveBeenNthCalledWith(1, expect.objectContaining({ headless: true }));
-    expect(runBrowserLogin).toHaveBeenNthCalledWith(2, expect.objectContaining({ headless: false }));
+  it("espera antes de tentar de novo uma renovação que falhou", async () => {
+    login.mockResolvedValue(undefined);
+    const api = fakeApi({});
+    expect(await trySilentAuthRefresh(api.client, ["financas"])).toBe(false);
+    expect(await trySilentAuthRefresh(api.client, ["financas"])).toBe(false);
+    expect(login).toHaveBeenCalledTimes(1);
   });
 });

@@ -38,6 +38,11 @@ function normalizeCookieString(value: string): string {
   return value.replace(/\r\n/g, "\n").split("\n")[0].trim();
 }
 
+/** O IPS publica `memberID: 0` nas páginas servidas a visitantes. */
+export function isComunidadeGuestHtml(html: string): boolean {
+  return /\bmemberID:\s*["']?0\b/.test(html);
+}
+
 export function hasComunidadeSessionCookie(cookieHeader: string): boolean {
   const names = new Set(
     cookieHeader

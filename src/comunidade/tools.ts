@@ -1,130 +1,77 @@
-import {
-  comunidadeGetTopicInputSchema,
-  comunidadeLeaderboardInputSchema,
-  comunidadeListForumTopicsInputSchema,
-  comunidadeSearchInputSchema,
-  emptyInputSchema,
-} from "../mcp/schemas/json.js";
-import {
-  comunidadeGetTopicSchema,
-  comunidadeLeaderboardSchema,
-  comunidadeListForumTopicsSchema,
-  comunidadeSearchSchema,
-  emptyArgsSchema,
-} from "../mcp/schemas/zod.js";
-import { listComunidadeObservedRoutes } from "./catalog.js";
-import { listComunidadeForumTopics } from "./forum-topics.js";
+import { defineTool, type ToolDefinition } from "../mcp/tool-utils.js";
+import { listComunidadeForumTopics, parseForumTopicsHtml } from "./forum-topics.js";
 import { listComunidadeForums } from "./forums.js";
 import { listComunidadeNotifications } from "./notifications.js";
-import { searchComunidade } from "./search.js";
+import {
+  emptySchema,
+  feedSchema,
+  forumTopicsSchema,
+  leaderboardSchema,
+  searchSchema,
+  topicSchema,
+} from "./schemas.js";
+import { parseComunidadeSearchHtml, searchComunidade } from "./search.js";
 import { getComunidadeTopic } from "./topic.js";
-import {
-  getComunidadeMostSolved,
-  getComunidadeTopContributors,
-} from "./widgets.js";
-import {
-  defineTool,
-  jsonResult,
-  type ToolDefinition,
-} from "../mcp/tool-utils.js";
+import { getComunidadeMostSolved, getComunidadeTopContributors } from "./widgets.js";
 
 export const comunidadeToolDefinitions: ToolDefinition[] = [
   defineTool(
-    "auvp_comunidade_list_observed_routes",
-    "Lista rotas HTTP/AJAX e páginas observadas em comunidade.auvp.com.br (catálogo IPS).",
-    emptyInputSchema,
-    async (_client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(listComunidadeObservedRoutes());
-    },
-  ),
-  defineTool(
-    "auvp_comunidade_list_forums",
-    "Lista os fóruns da Comunidade AUVP (comunidade.auvp.com.br) com ids e slugs para filtrar buscas.",
-    emptyInputSchema,
-    async (_client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult({ forums: listComunidadeForums() });
-    },
-  ),
-  defineTool(
     "auvp_comunidade_search",
-    "Pesquisa tópicos e publicações na Comunidade AUVP via GET /search/ (Invision Community). Retorna resultados estruturados a partir do HTML da busca.",
-    comunidadeSearchInputSchema,
-    async (client, args) => {
-      const parsed = comunidadeSearchSchema.parse(args ?? {});
-      return jsonResult(
-        await searchComunidade(client, {
-          query: parsed.query,
-          forums: parsed.forums,
-          searchMode: parsed.searchMode,
-          searchIn: parsed.searchIn,
-          contentType:
-            parsed.contentType === "all" ? "" : (parsed.contentType ?? "forums_topic"),
-          sortBy: parsed.sortBy,
-          page: parsed.page,
-        }),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_comunidade_list_forum_topics",
-    "Lista tópicos de um fórum via GET /?forumId= (HTML IPS). Aceita id ou slug do fórum.",
-    comunidadeListForumTopicsInputSchema,
-    async (client, args) => {
-      const parsed = comunidadeListForumTopicsSchema.parse(args ?? {});
-      return jsonResult(
-        await listComunidadeForumTopics(client, {
-          forum: parsed.forum,
-          page: parsed.page,
-        }),
-      );
-    },
+    "Pesquisa tópicos na Comunidade AUVP. Leia o conteúdo com get_topic.",
+    searchSchema,
+    async (client, args) =>
+      searchComunidade(client, {
+        query: args.query,
+        forums: args.forums,
+        searchMode: args.match,
+        searchIn: args.searchIn,
+        contentType: args.contentType === "all" ? "" : args.contentType,
+        sortBy: args.sortBy,
+        page: args.page,
+      }),
   ),
   defineTool(
     "auvp_comunidade_get_topic",
-    "Lê um tópico completo da Comunidade AUVP com post original e comentários, a partir do HTML da página do tópico.",
-    comunidadeGetTopicInputSchema,
-    async (client, args) => {
-      const parsed = comunidadeGetTopicSchema.parse(args ?? {});
-      return jsonResult(await getComunidadeTopic(client, { url: parsed.url }));
-    },
+    "Lê um tópico: post original e respostas, com marca de quem é do Time AUVP.",
+    topicSchema,
+    async (client, args) => getComunidadeTopic(client, args),
+  ),
+  defineTool(
+    "auvp_comunidade_list_forums",
+    "Fóruns da Comunidade, com id e slug.",
+    emptySchema,
+    async () => ({ forums: listComunidadeForums() }),
+  ),
+  defineTool(
+    "auvp_comunidade_list_forum_topics",
+    "Tópicos recentes de um fórum.",
+    forumTopicsSchema,
+    async (client, args) => listComunidadeForumTopics(client, args),
+  ),
+  defineTool(
+    "auvp_comunidade_list_feed",
+    "O que há de novo para o usuário na Comunidade: conteúdo não lido ou tópicos que ele segue.",
+    feedSchema,
+    async (client, args) => ({
+      topics:
+        args.feed === "followed"
+          ? parseForumTopicsHtml(await client.getComunidadeText("/followed/"))
+          : parseComunidadeSearchHtml(await client.getComunidadeText("/discover/unread/")),
+    }),
   ),
   defineTool(
     "auvp_comunidade_list_notifications",
-    "Lista notificações recentes do usuário via GET /notifications/ (JSON IPS com HTML embutido).",
-    emptyInputSchema,
-    async (client, args) => {
-      emptyArgsSchema.parse(args ?? {});
-      return jsonResult(await listComunidadeNotifications(client));
-    },
+    "Notificações do usuário na Comunidade.",
+    emptySchema,
+    async (client) => listComunidadeNotifications(client),
   ),
   defineTool(
-    "auvp_comunidade_get_top_contributors",
-    "Ranking de top respondedores (widget IPS topContributors) — semana, mês, ano ou todo o tempo.",
-    comunidadeLeaderboardInputSchema,
-    async (client, args) => {
-      const parsed = comunidadeLeaderboardSchema.parse(args ?? {});
-      return jsonResult(
-        await getComunidadeTopContributors(client, {
-          time: parsed.time,
-          limit: parsed.limit,
-        }),
-      );
-    },
-  ),
-  defineTool(
-    "auvp_comunidade_get_most_solved",
-    "Ranking de tópicos mais resolvidos (widget IPS mostSolved) — semana, mês, ano ou todo o tempo.",
-    comunidadeLeaderboardInputSchema,
-    async (client, args) => {
-      const parsed = comunidadeLeaderboardSchema.parse(args ?? {});
-      return jsonResult(
-        await getComunidadeMostSolved(client, {
-          time: parsed.time,
-          limit: parsed.limit,
-        }),
-      );
-    },
+    "auvp_comunidade_get_leaderboard",
+    "Membros que mais respondem ou mais resolvem dúvidas.",
+    leaderboardSchema,
+    async (client, { kind, ...options }) =>
+      kind === "contributors"
+        ? getComunidadeTopContributors(client, options)
+        : getComunidadeMostSolved(client, options),
   ),
 ];
