@@ -2,7 +2,7 @@
   "mcpServers": {
     "mcp-auvp": {
       "command": "npx",
-      "args": ["-y", "mcp-auvp"]
+      "args": ["-y", "mcp-auvp@latest"]
     }
   }
 }

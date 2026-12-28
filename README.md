@@ -16,8 +16,10 @@ Você precisa do [Node.js 22.12](https://nodejs.org) ou mais novo, do Google Chr
 **Claude Code**
 
 ```bash
-claude mcp add mcp-auvp -- npx -y mcp-auvp
+claude mcp add -s user mcp-auvp -- npx -y mcp-auvp@latest
 ```
+
+O `-s user` deixa o servidor disponível em todas as pastas. Sem ele, só funciona na pasta em que você rodou o comando.
 
 **Cursor, Claude Desktop e outros clientes** — no arquivo de configuração de MCP:
 
@@ -26,7 +28,7 @@ claude mcp add mcp-auvp -- npx -y mcp-auvp
   "mcpServers": {
     "mcp-auvp": {
       "command": "npx",
-      "args": ["-y", "mcp-auvp"]
+      "args": ["-y", "mcp-auvp@latest"]
     }
   }
 }
@@ -122,6 +124,8 @@ Os endereços dos sites também podem ser trocados; veja [`src/core/config.ts`](
 
 | Sintoma | O que fazer |
 |---|---|
+| Não conecta, com erro `ENOENT` do `npx` | Acontece dentro de uma cópia deste repositório. Use `mcp-auvp@latest` no comando |
+| O servidor some em outra pasta | Remova com `claude mcp remove mcp-auvp` e adicione de novo com `-s user` |
 | Erro 401 ou "login_required" | Peça ao agente para fazer login na AUVP |
 | O Chrome não abre | Instale o Google Chrome ou rode `npx playwright-core install chromium` |
 | Só um módulo recusa a sessão | Entre uma vez no site dele e peça o login com `fresh: true` |

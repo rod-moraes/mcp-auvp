@@ -1,6 +1,6 @@
 {
   "name": "mcp-auvp",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "description": "Servidor MCP da AUVP: Finanças, Analítica, Comunidade, Carteira, Dicionário e Minha AUVP.",
   "type": "module",
   "repository": {
